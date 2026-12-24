@@ -161,11 +161,21 @@ func _test_idle_and_ai_approach() -> void:
 	check_eq(e2.player.super_charge, 0, "Boş girişte süper dolmaz")
 	check(e2.player.is_grounded and e2.opponent.is_grounded, "İkisi de yerde")
 	check(e2.active, "Maç devam ediyor")
-	# Serbest AI 60 tick içinde menzile girip yumruk atar
+	# Serbest AI (kolay zorluk): menzile girince hemen vurmaz, ilk saniyede nefes payi verir
 	var e3 := new_engine("rhea", "cena", 5)
+	var first_hit_tick := -1
 	for i in 60:
 		e3.step({})
-	check_eq(e3.player.hp, 89, "Serbest AI 1 saniye içinde bir yumruk isabet ettirdi")
+		if first_hit_tick == -1 and e3.player.hp < 100:
+			first_hit_tick = i + 1
+	check_eq(e3.player.hp, 100, "AI ilk saniyede hemen saldirmadi (48 tick'te can 100 kaldi)")
+	check_eq(e3.opponent.attack_cooldown, 0, "AI'nin cooldown'u yok ama nefes payi bekliyor")
+	for i in 140:
+		e3.step({})
+		if first_hit_tick == -1 and e3.player.hp < 100:
+			first_hit_tick = i + 61
+	check(first_hit_tick > 60 and first_hit_tick <= 170, "AI ilk vurusunu 1-2.8 saniye arasinda yapti (tick %d)" % first_hit_tick)
+	check(e3.player.hp <= 89, "AI ilk yumrugunu isabet ettirdi (can %d)" % e3.player.hp)
 
 
 func _test_punch_damage_charge_and_cooldown() -> void:
@@ -422,6 +432,8 @@ func _test_ko_by_ai() -> void:
 	e.opponent.attack_cooldown = 0
 	e.opponent.stun_timer = 0
 	e._ai_jump_timer = 1000000
+	e._ai_in_range = true   # nefes payini atla: kural ayni, sadece aninda saldiri
+	e._ai_pause = 0
 	var ko_events := []
 	e.ko.connect(func(loser, winner): ko_events.append([loser.char_key, winner.char_key]))
 	e.step({})
@@ -438,6 +450,8 @@ func _test_ko_by_ai() -> void:
 	e2.opponent.attack_cooldown = 0
 	e2.opponent.stun_timer = 0
 	e2._ai_jump_timer = 1000000
+	e2._ai_in_range = true
+	e2._ai_pause = 0
 	var sup := []
 	e2.super_activated.connect(func(f, hit): sup.append([f.char_key, hit]))
 	e2.step({})
@@ -474,6 +488,7 @@ func _test_ai_super_and_jumps() -> void:
 	if ko_events.size() == 1:
 		check_eq(ko_events[0][1], "rey", "AI (Rey) kazandı")
 	check(ticks < 2400, "Maç makul sürede bitti (tick %d)" % ticks)
+	check(ticks > 300, "AI kolay zorlukta boş oyuncuyu 5 saniyeden hızlı yenmedi (tick %d)" % ticks)
 	check(e.player.super_charge >= 0 and e.player.super_charge <= 100, "Oyuncu süper barı 0-100 aralığında")
 	_test_ai_can_slam()
 

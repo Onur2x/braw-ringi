@@ -22,6 +22,8 @@ var rng := RandomNumberGenerator.new()
 
 var _ai_jump_timer: int = 90
 var _ai_slam_countdown: int = -1
+var _ai_pause: int = 0          # AI'nin sonraki saldirisina kalan tick
+var _ai_in_range: bool = false  # AI gecen tick menzil icinde miydi
 
 
 # ---------------------------------------------------------------- kurulum
@@ -37,6 +39,8 @@ func setup(player_key: String, opponent_key: String, rng_seed: int = 0) -> void:
 	tick_count = 0
 	_ai_jump_timer = rng.randi_range(70, 140)
 	_ai_slam_countdown = -1
+	_ai_pause = 0
+	_ai_in_range = false
 
 
 # ---------------------------------------------------------------- ana adım
@@ -104,9 +108,19 @@ func _apply_ai() -> void:
 		ai.move_dir = 0
 		return
 
+	if _ai_pause > 0:
+		_ai_pause -= 1
+
 	var dx := target.x - ai.x
 	var dist := absf(dx)
 	var toward := 1 if dx >= 0.0 else -1
+
+	# --- Nefes payi: menzile yeni girince bir sure bekler (hemen vurmaz) ---
+	if dist > EqualStats.AI_ATTACK_RANGE:
+		_ai_in_range = false
+	elif not _ai_in_range:
+		_ai_in_range = true
+		_ai_pause = maxi(_ai_pause, rng.randi_range(EqualStats.AI_ATTACK_DELAY_MIN, EqualStats.AI_ATTACK_DELAY_MAX))
 
 	# Yürürken ve dururken rakibe dönük kal.
 	if ai.attack_timer <= 0:
@@ -141,13 +155,15 @@ func _apply_ai() -> void:
 	else:
 		ai.move_dir = 0
 
-	# --- Saldırı: menzilde ve bekleme bittiyse ---
+	# --- Saldırı: menzilde ve bekleme (cooldown + nefes payi) bittiyse ---
 	if ai.stun_timer <= 0 and ai.attack_timer <= 0 and ai.attack_cooldown <= 0 \
-			and _in_strike_range(ai, target):
+			and _ai_pause <= 0 and _in_strike_range(ai, target):
 		if ai.super_ready():
 			_try_super(ai, target)
+			_ai_pause = rng.randi_range(EqualStats.AI_SUPER_PAUSE_MIN, EqualStats.AI_SUPER_PAUSE_MAX)
 		else:
 			_try_punch(ai, target)
+			_ai_pause = rng.randi_range(EqualStats.AI_ATTACK_PAUSE_MIN, EqualStats.AI_ATTACK_PAUSE_MAX)
 	if not active:
 		player.move_dir = 0
 		opponent.move_dir = 0

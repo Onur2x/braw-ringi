@@ -58,15 +58,24 @@ const RING_RIGHT := 1084.0
 const FLOOR_Y := 560.0
 
 # AI (oyuncuyla ayni kurallara tabidir, sadece giris uretir).
+# Zorluk: rakip menzile girince hemen saldirmaz (tepki gecikmesi) ve her
+# saldiridan sonra kisa bir nefes payi verir; boylece oyuncu ayni hasarla
+# ama daha seyrek vuran bir rakibe karsi oynar (istatistikler esit kalir).
 const AI_ATTACK_RANGE := PUNCH_RANGE
 const AI_RETREAT_RANGE := MIN_SEPARATION + 2.0
-const AI_JUMP_MIN_TICKS := 100
-const AI_JUMP_MAX_TICKS := 190
-const AI_SLAM_CHANCE := 0.45
+const AI_JUMP_MIN_TICKS := 170
+const AI_JUMP_MAX_TICKS := 320
+const AI_SLAM_CHANCE := 0.28
 const AI_SLAM_DELAY_MIN := 7
 const AI_SLAM_DELAY_MAX := 12
 const AI_MAX_DISTANCE_FOR_JUMP := 430.0
 const AI_SLAM_DROP_DISTANCE := 90.0
+const AI_ATTACK_DELAY_MIN := 28      # menzile ilk giriste bekleme (tick)
+const AI_ATTACK_DELAY_MAX := 52
+const AI_ATTACK_PAUSE_MIN := 38      # her yumruktan sonra ek bekleme
+const AI_ATTACK_PAUSE_MAX := 68
+const AI_SUPER_PAUSE_MIN := 20       # superden sonra ek bekleme
+const AI_SUPER_PAUSE_MAX := 40
 
 
 ## 100 doldugunda geri kalan hasar tasmaz; bar 0'dan baslar.
