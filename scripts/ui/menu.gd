@@ -1,0 +1,633 @@
+class_name MenuScreen
+extends Control
+## Menü / karakter seçimi / VS ekranı / maç sonucu ekranı — hepsi tek çizim katmanı.
+## Ekranlar: TITLE -> SELECT -> VS -> (oyun) -> RESULT
+
+signal play_requested(player_key: String, opponent_key: String)
+signal rematch_requested(player_key: String, opponent_key: String)
+
+enum Screen { HIDDEN, TITLE, SELECT, VS, RESULT }
+
+const DESIGN_W := 1280.0
+const DESIGN_H := 720.0
+const VS_DURATION := 2.1
+
+var screen: Screen = Screen.HIDDEN
+var selected_key: String = "rhea"
+var opponent_key: String = "cena"
+var player_won: bool = false
+var show_help: bool = false
+var time: float = 0.0
+var screen_time: float = 0.0
+
+var _clicks: Array[Dictionary] = []
+var _rng := RandomNumberGenerator.new()
+var _hover_pos := Vector2(-999.0, -999.0)
+var _pressed_action := ""
+var _pressed_time := 0.0
+
+const CARD_W := 186.0
+const CARD_H := 270.0
+const CARD_GAP := 16.0
+const CARD_TOP := 92.0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rng.randomize()
+	visible = false
+
+
+# ---------------------------------------------------------------- ekran geçişleri
+
+func show_title() -> void:
+	screen = Screen.TITLE
+	screen_time = 0.0
+	show_help = false
+	visible = true
+	if Sound.has_method("set_crowd"):
+		Sound.set_crowd(true)
+	queue_redraw()
+
+
+func show_select(prefill: String = "") -> void:
+	if prefill != "" and CharacterData.ORDER.has(prefill):
+		selected_key = prefill
+	screen = Screen.SELECT
+	screen_time = 0.0
+	show_help = false
+	visible = true
+	queue_redraw()
+
+
+func show_hidden() -> void:
+	screen = Screen.HIDDEN
+	visible = false
+
+
+func show_result(won: bool, player_key: String, opp_key: String) -> void:
+	player_won = won
+	selected_key = player_key
+	opponent_key = opp_key
+	screen = Screen.RESULT
+	screen_time = 0.0
+	visible = true
+	queue_redraw()
+
+
+func _start_vs() -> void:
+	screen = Screen.VS
+	screen_time = 0.0
+	Sound.play("bell", -8.0, 1.15)
+	queue_redraw()
+
+
+func _pick_new_opponent() -> void:
+	var tries := 0
+	while tries < 20:
+		var cand := CharacterData.random_opponent(_rng, selected_key)
+		if cand != opponent_key:
+			opponent_key = cand
+			break
+		tries += 1
+	Sound.play("click", -3.0, 1.1)
+
+
+# ---------------------------------------------------------------- güncelleme / giriş
+
+func update(delta: float) -> void:
+	time += delta
+	screen_time += delta
+	_pressed_time = maxf(0.0, _pressed_time - delta)
+	if _pressed_time <= 0.0:
+		_pressed_action = ""
+	if screen == Screen.VS and screen_time >= VS_DURATION:
+		_launch_match()
+	queue_redraw()
+
+
+func _launch_match() -> void:
+	Sound.play("click", -2.0, 1.0)
+	show_hidden()
+	play_requested.emit(selected_key, opponent_key)
+
+
+## Klavyeden Enter/Boşluk: ekranın ana eylemi.
+func keyboard_confirm() -> void:
+	match screen:
+		Screen.TITLE:
+			if show_help:
+				_on_action("help", "")
+			else:
+				_on_action("start", "")
+		Screen.SELECT:
+			_on_action("fight", "")
+		Screen.VS:
+			if screen_time > 0.35:
+				_launch_match()
+		Screen.RESULT:
+			if screen_time > 0.35:
+				_on_action("rematch", "")
+
+
+## Klavyeden Esc / geri: bir üst ekrana dön (oyun içinde Main kullanır).
+func keyboard_back() -> void:
+	match screen:
+		Screen.SELECT:
+			_on_action("back", "")
+		Screen.TITLE:
+			if show_help:
+				_on_action("help", "")
+		Screen.VS, Screen.RESULT:
+			_on_action("back", "")
+
+
+func _input(event: InputEvent) -> void:
+	if screen == Screen.HIDDEN or not visible:
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_pointer_down(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_pointer_down(event.position)
+	elif event is InputEventMouseMotion:
+		_hover_pos = event.position
+
+
+func _pointer_down(pos: Vector2) -> void:
+	_hover_pos = pos
+	if screen == Screen.VS:
+		if screen_time > 0.35:
+			_launch_match()
+		return
+	# En son çizilen (üstteki) tıklanabilir alan önce gelir.
+	for i in range(_clicks.size() - 1, -1, -1):
+		var c: Dictionary = _clicks[i]
+		if (c["rect"] as Rect2).has_point(pos):
+			_on_action(str(c["action"]), str(c["arg"]))
+			return
+
+
+func _on_action(action: String, arg: String) -> void:
+	_pressed_action = action + ":" + arg
+	_pressed_time = 0.16
+	match action:
+		"help":
+			show_help = not show_help
+			Sound.play("click", -2.0, 1.0)
+		"start":
+			Sound.play("click", -1.0, 1.0)
+			show_select(selected_key)
+		"card":
+			selected_key = arg
+			Sound.play("click", -2.0, 1.15)
+		"reroll":
+			_pick_new_opponent()
+		"back":
+			Sound.play("click", -3.0, 0.9)
+			show_title()
+		"fight":
+			opponent_key = CharacterData.random_opponent(_rng, selected_key)
+			_start_vs()
+		"rematch":
+			Sound.play("click", -1.0, 1.05)
+			show_hidden()
+			rematch_requested.emit(selected_key, opponent_key)
+		"reshape":
+			Sound.play("click", -2.0, 1.0)
+			var keep := opponent_key
+			show_select(selected_key)
+			opponent_key = keep
+
+
+# ---------------------------------------------------------------- çizim
+
+func _draw() -> void:
+	_clicks.clear()
+	if screen == Screen.HIDDEN:
+		return
+	var view := get_viewport_rect().size
+	var off := Vector2((view.x - DESIGN_W) * 0.5, (view.y - DESIGN_H) * 0.5)
+	match screen:
+		Screen.TITLE:
+			_draw_title(off, view)
+		Screen.SELECT:
+			_draw_select(off, view)
+		Screen.VS:
+			_draw_vs(off, view)
+		Screen.RESULT:
+			_draw_result(off, view)
+
+
+func _register(rect: Rect2, action: String, arg: String = "") -> void:
+	_clicks.append({"rect": rect, "action": action, "arg": arg})
+
+
+func _is_hover(rect: Rect2) -> bool:
+	return _hover_pos.x >= 0.0 and rect.has_point(_hover_pos) and _hover_pos.x <= get_viewport_rect().size.x
+
+
+func _draw_bg(off: Vector2, view: Vector2, hue_shift: float = 0.0) -> void:
+	var top := Color(0.14, 0.075, 0.29).lerp(Color(0.09, 0.06, 0.22), hue_shift)
+	var bot := Color(0.035, 0.02, 0.085)
+	var bands := 16
+	for i in bands:
+		var t := float(i) / float(bands - 1)
+		var col := top.lerp(bot, t)
+		draw_rect(Rect2(0.0, view.y * float(i) / float(bands), view.x, view.y / float(bands) + 1.0), col)
+	# Işık hüzmeleri
+	for k in 4:
+		var bx := off.x + 180.0 + float(k) * 310.0 + sin(time * 0.4 + float(k) * 1.7) * 60.0
+		var sway := sin(time * 0.33 + float(k) * 2.1) * 130.0
+		DrawUtil.poly(self, PackedVector2Array([
+			Vector2(bx - 26.0, off.y - 20.0), Vector2(bx + 26.0, off.y - 20.0),
+			Vector2(bx + 120.0 + sway, off.y + DESIGN_H + 40.0), Vector2(bx - 120.0 + sway, off.y + DESIGN_H + 40.0),
+		]), Color(0.65, 0.45, 1.0, 0.055))
+	# Yıldızlar
+	for i in 34:
+		var sx := off.x + ArenaView._hash01(i, 3) * DESIGN_W
+		var sy := off.y + ArenaView._hash01(i, 7) * DESIGN_H
+		var tw := 0.35 + 0.65 * (0.5 + 0.5 * sin(time * (1.2 + ArenaView._hash01(i, 11) * 2.0) + float(i)))
+		DrawUtil.poly(self, DrawUtil.star_points(Vector2(sx, sy), 4.0 + ArenaView._hash01(i, 13) * 4.0, 1.6, 4, time * 0.3 + float(i)), Color(1.0, 0.9, 0.6, 0.28 * tw))
+
+
+# ---------------------------------------------------------------- BAŞLIK
+
+func _draw_title(off: Vector2, view: Vector2) -> void:
+	_draw_bg(off, view)
+	var f_disp := DrawUtil.font_display()
+	var f_ui := DrawUtil.font_ui()
+	var cx := off.x + DESIGN_W * 0.5
+
+	# Şampiyonluk kemeri amblemi
+	var belt_y := off.y + 168.0
+	var pulse := 0.5 + 0.5 * sin(time * 2.2)
+	DrawUtil.ellipse(self, Vector2(cx, belt_y + 8.0), 150.0, 112.0, Color(1.0, 0.8, 0.3, 0.08 + 0.06 * pulse), 36)
+	# kemer kuşağı
+	DrawUtil.rr(self, Rect2(cx - 250.0, belt_y - 38.0, 500.0, 76.0), 34.0, Color(0.05, 0.03, 0.1))
+	DrawUtil.rr(self, Rect2(cx - 244.0, belt_y - 32.0, 488.0, 64.0), 30.0, Color(0.22, 0.14, 0.42))
+	# yan plakalar
+	for side in [-1.0, 1.0]:
+		DrawUtil.ellipse(self, Vector2(cx + side * 168.0, belt_y), 34.0, 36.0, Color(0.05, 0.03, 0.1), 26)
+		DrawUtil.ellipse(self, Vector2(cx + side * 168.0, belt_y), 28.0, 30.0, Color(1.0, 0.78, 0.25), 26)
+		DrawUtil.ellipse(self, Vector2(cx + side * 168.0, belt_y), 19.0, 21.0, Color(0.25, 0.16, 0.45), 22)
+		DrawUtil.poly(self, DrawUtil.star_points(Vector2(cx + side * 168.0, belt_y), 12.0, 5.0, 5), Color(1.0, 0.85, 0.35))
+	# ana plaka
+	DrawUtil.ellipse(self, Vector2(cx, belt_y), 92.0, 94.0, Color(0.05, 0.03, 0.1), 36)
+	DrawUtil.ellipse(self, Vector2(cx, belt_y), 86.0, 88.0, Color(1.0, 0.78, 0.22), 36)
+	DrawUtil.ellipse(self, Vector2(cx, belt_y), 74.0, 76.0, Color(0.10, 0.06, 0.2), 36)
+	DrawUtil.ellipse_outline(self, Vector2(cx, belt_y), 74.0, 76.0, Color(1.0, 0.86, 0.4), 3.0, 36)
+	DrawUtil.poly(self, DrawUtil.star_points(Vector2(cx, belt_y), 46.0 + 3.0 * pulse, 20.0, 5, -PI * 0.5 + sin(time * 1.4) * 0.08), Color(1.0, 0.86, 0.35))
+	DrawUtil.poly(self, DrawUtil.star_points(Vector2(cx, belt_y), 30.0, 13.0, 5, -PI * 0.5 + sin(time * 1.4) * 0.08), Color(1.0, 0.95, 0.65))
+
+	# Başlık
+	draw_set_transform(Vector2(cx, off.y + 384.0), -0.025 + sin(time * 0.9) * 0.006, Vector2.ONE)
+	var title := "BRAWL RINGI"
+	var size := 132
+	var tw := DrawUtil.text_width(f_disp, title, size)
+	var pos := Vector2(-tw * 0.5, 0.0)
+	draw_string(f_disp, pos + Vector2(0.0, 10.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size, Color(0.0, 0.0, 0.0, 0.55))
+	draw_string_outline(f_disp, pos, title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size, 30, Color(0.05, 0.03, 0.1))
+	draw_string_outline(f_disp, pos, title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size, 16, Color(0.88, 0.42, 0.12))
+	draw_string(f_disp, pos, title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size, Color(1.0, 0.88, 0.35))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Alt başlık
+	DrawUtil.rr(self, Rect2(cx - 300.0, off.y + 410.0, 600.0, 40.0), 20.0, Color(0.05, 0.035, 0.11, 0.85))
+	DrawUtil.rr_outline(self, Rect2(cx - 300.0, off.y + 410.0, 600.0, 40.0), 20.0, Color(1.0, 0.82, 0.3, 0.6), 2.0)
+	DrawUtil.text_cv(self, f_ui, cx, off.y + 430.0, "2D ARENA GÜREŞİ  ★  TÜM GÜREŞÇİLER EŞİT GÜÇTE!", 17, Color(1.0, 0.93, 0.72))
+
+	if not show_help:
+		# BAŞLA
+		var start_rect := Rect2(cx - 180.0, off.y + 486.0, 360.0, 92.0)
+		_draw_button(start_rect, "BAŞLA!", "start", "", true, f_disp, 54)
+		_register(start_rect, "start")
+		# NASIL OYNANIR
+		var help_rect := Rect2(cx - 150.0, off.y + 600.0, 300.0, 50.0)
+		_draw_button(help_rect, "NASIL OYNANIR?", "help", "", false, f_ui, 22)
+		_register(help_rect, "help")
+	else:
+		# Yardım paneli
+		var panel := Rect2(cx - 430.0, off.y + 478.0, 860.0, 214.0)
+		DrawUtil.panel(self, panel, 22.0, Color(0.07, 0.05, 0.15, 0.96), Color(1.0, 0.82, 0.3, 0.85), 3.0)
+		var lines := [
+			["◀ ▶", "Yürü (basılı tut)"],
+			["YUMRUK", "%d hasar  •  her isabet süper barını +%d doldurur" % [EqualStats.PUNCH_DAMAGE, EqualStats.SUPER_GAIN_PER_HIT]],
+			["ZIPLA / ÇARP", "Yerdeyken zıpla; havadayken tekrar bas → yere çarp (%d hasar)" % EqualStats.SLAM_DAMAGE],
+			["SÜPER!", "Bar %%100 olunca parlar: %d hasar + güreşçinin imza hareketi!" % EqualStats.SUPER_DAMAGE],
+			["KLAVYE", "A/D veya ←/→ yürü  •  W/Boşluk zıpla  •  J yumruk  •  K süper  •  Esc menü"],
+		]
+		for i in lines.size():
+			var ly := off.y + 478.0 + 34.0 + float(i) * 36.0
+			var key_text := str(lines[i][0])
+			var kw := DrawUtil.text_width(f_disp, key_text, 24)
+			DrawUtil.rr(self, Rect2(panel.position.x + 20.0, ly - 22.0, 178.0, 30.0), 10.0, Color(0.2, 0.14, 0.36, 0.95))
+			DrawUtil.text_cv(self, f_disp, panel.position.x + 20.0 + 89.0, ly - 7.0, key_text, 22 if i < 4 else 19, Color(1.0, 0.88, 0.45))
+			DrawUtil.text(self, f_ui, Vector2(panel.position.x + 212.0, ly), str(lines[i][1]), 16, Color(0.94, 0.92, 1.0))
+		var close_rect := Rect2(cx + 300.0, off.y + 490.0, 116.0, 38.0)
+		_draw_button(close_rect, "KAPAT", "help", "", false, f_ui, 18)
+		_register(close_rect, "help")
+
+	# Alt bilgi
+	DrawUtil.text_c(self, f_ui, cx, off.y + DESIGN_H - 16.0, "Godot 4.8  •  Tek raunt  •  %d can  •  Dört yumruk = SÜPER" % EqualStats.MAX_HP, 13, Color(0.75, 0.7, 0.9, 0.65))
+
+
+# ---------------------------------------------------------------- buton çizimi
+
+func _draw_button(rect: Rect2, label: String, action: String, arg: String, primary: bool, font: Font, size: int) -> void:
+	var hover := _is_hover(rect)
+	var pressed := _pressed_action == action + ":" + arg and _pressed_time > 0.0
+	var off_y := 3.0 if pressed else 0.0
+	var r := Rect2(rect.position + Vector2(0.0, off_y), rect.size)
+	var radius := clampf(rect.size.y * 0.36, 10.0, 26.0)
+	if primary:
+		var pulse := 0.5 + 0.5 * sin(time * 4.0)
+		DrawUtil.rr(self, Rect2(rect.position - Vector2(6.0, 6.0), rect.size + Vector2(12.0, 14.0)), radius + 6.0, Color(1.0, 0.78, 0.25, 0.12 + 0.1 * pulse))
+		DrawUtil.rr(self, Rect2(rect.position + Vector2(0.0, 8.0), rect.size), radius, Color(0.0, 0.0, 0.0, 0.4))
+		var base := Color(1.0, 0.82, 0.25) if not pressed else Color(1.0, 0.92, 0.55)
+		if hover and not pressed:
+			base = base.lightened(0.12)
+		DrawUtil.rr(self, r, radius, base)
+		DrawUtil.rr(self, Rect2(r.position.x + 6.0, r.position.y + 5.0, r.size.x - 12.0, r.size.y * 0.36), radius * 0.6, Color(1.0, 1.0, 1.0, 0.32))
+		DrawUtil.rr_outline(self, r, radius, Color(0.35, 0.13, 0.05), 4.0)
+		DrawUtil.text_cv(self, font, r.position.x + r.size.x * 0.5, r.position.y + r.size.y * 0.5 + 1.0, label, size, Color(0.24, 0.07, 0.04), Color(1.0, 0.95, 0.7, 0.5), 3)
+	else:
+		DrawUtil.rr(self, Rect2(rect.position + Vector2(0.0, 5.0), rect.size), radius, Color(0.0, 0.0, 0.0, 0.32))
+		var base2 := Color(0.14, 0.11, 0.27, 0.95) if not pressed else Color(0.24, 0.2, 0.42, 0.98)
+		if hover and not pressed:
+			base2 = Color(0.2, 0.16, 0.36, 0.98)
+		DrawUtil.rr(self, r, radius, base2)
+		DrawUtil.rr_outline(self, r, radius, Color(0.75, 0.62, 1.0, 0.8), 2.5)
+		DrawUtil.text_cv(self, font, r.position.x + r.size.x * 0.5, r.position.y + r.size.y * 0.5 + 1.0, label, size, Color(1.0, 0.96, 0.88), Color(0.05, 0.03, 0.1, 0.9), 5)
+
+
+# ---------------------------------------------------------------- KARAKTER SEÇİMİ
+
+func _card_rect(index: int, off: Vector2) -> Rect2:
+	var total := 6.0 * CARD_W + 5.0 * CARD_GAP
+	var x0 := off.x + (DESIGN_W - total) * 0.5
+	return Rect2(x0 + float(index) * (CARD_W + CARD_GAP), off.y + CARD_TOP, CARD_W, CARD_H)
+
+
+func _draw_select(off: Vector2, view: Vector2) -> void:
+	_draw_bg(off, view, 0.35)
+	var f_disp := DrawUtil.font_display()
+	var f_ui := DrawUtil.font_ui()
+	var cx := off.x + DESIGN_W * 0.5
+
+	# Başlık
+	DrawUtil.text_arcade(self, f_disp, cx, off.y + 64.0, "GÜREŞÇİNİ SEÇ", 58, Color(1.0, 0.88, 0.4), Color(0.06, 0.04, 0.12), 14, 5.0)
+	DrawUtil.text(self, f_ui, Vector2(off.x + 40.0, off.y + 54.0), "← GERİ", 20, Color(0.85, 0.8, 1.0, 0.9), Color(0.05, 0.03, 0.1, 0.9), 5)
+	_register(Rect2(off.x + 26.0, off.y + 20.0, 124.0, 46.0), "back")
+
+	# 6 kart
+	for i in CharacterData.ORDER.size():
+		var key: String = CharacterData.ORDER[i]
+		var r := _card_rect(i, off)
+		var selected := key == selected_key
+		var accent: Color = CharacterData.accent(key)
+		var accent2: Color = CharacterData.accent2(key)
+		var data := CharacterData.get_char(key)
+		var hover := _is_hover(r)
+		var bob := 0.0
+		if selected:
+			bob = sin(time * 4.0) * 3.0 - 4.0
+		elif hover:
+			bob = -3.0
+		var rr := Rect2(r.position + Vector2(0.0, bob), r.size)
+
+		if selected:
+			DrawUtil.rr(self, Rect2(rr.position - Vector2(7.0, 7.0), rr.size + Vector2(14.0, 16.0)), 26.0, Color(1.0, 0.82, 0.3, 0.22 + 0.1 * sin(time * 5.0)))
+		DrawUtil.rr(self, Rect2(rr.position + Vector2(0.0, 7.0), rr.size), 20.0, Color(0.0, 0.0, 0.0, 0.36))
+		# Kart zemini: karakter rengine hafif çalan koyu panel
+		var bg_top := accent.darkened(0.62).lerp(Color(0.08, 0.06, 0.15), 0.35)
+		var bg_bot := Color(0.06, 0.045, 0.12)
+		DrawUtil.rr(self, rr, 20.0, bg_bot)
+		DrawUtil.rr_top_only(self, Rect2(rr.position.x, rr.position.y, rr.size.x, 150.0), 20.0, bg_top)
+		DrawUtil.rr(self, Rect2(rr.position.x + 1.5, rr.position.y + 1.5, rr.size.x - 3.0, 147.0), 20.0, Color(bg_top.r, bg_top.g, bg_top.b, 0.0))
+		# arka ışık halesi
+		DrawUtil.ellipse(self, Vector2(rr.position.x + rr.size.x * 0.5, rr.position.y + 128.0), 70.0, 62.0, Color(accent.r, accent.g, accent.b, 0.22), 26)
+		# güreşçi
+		var sc := 1.6 if not selected else 1.68
+		FighterArt.draw_fighter(self, key, Vector2(rr.position.x + rr.size.x * 0.5 - 4.0, rr.position.y + 214.0 + (bob * -0.4)), 1, sc, {"time": time})
+		# alt bilgi şeridi
+		DrawUtil.rr(self, Rect2(rr.position.x + 8.0, rr.end.y - 64.0, rr.size.x - 16.0, 56.0), 14.0, Color(0.04, 0.03, 0.09, 0.86))
+		DrawUtil.text_c(self, f_disp, rr.position.x + rr.size.x * 0.5, rr.end.y - 34.0, str(data["short"]), 27, Color(1.0, 0.97, 0.9), Color(0.05, 0.03, 0.1, 0.9), 7)
+		DrawUtil.text_c(self, f_ui, rr.position.x + rr.size.x * 0.5, rr.end.y - 16.0, str(data["super"]), 13, Color(accent2.r, accent2.g, accent2.b).lightened(0.25), Color(0.05, 0.03, 0.1, 0.9), 4)
+		# çerçeve
+		if selected:
+			DrawUtil.rr_outline(self, rr, 20.0, Color(1.0, 0.86, 0.35), 4.5)
+			DrawUtil.rr_outline(self, Rect2(rr.position + Vector2(5.0, 5.0), rr.size - Vector2(10.0, 10.0)), 16.0, Color(1.0, 0.92, 0.6, 0.4), 1.6)
+			# "SEÇİLDİ" kurdele
+			var rib := Rect2(rr.position.x + 33.0, rr.position.y - 13.0, 120.0, 28.0)
+			DrawUtil.rr(self, rib, 12.0, Color(1.0, 0.82, 0.25))
+			DrawUtil.rr_outline(self, rib, 12.0, Color(0.35, 0.13, 0.05), 2.5)
+			DrawUtil.text_cv(self, f_ui, rib.position.x + rib.size.x * 0.5, rib.position.y + rib.size.y * 0.5, "SEÇİLDİ", 14, Color(0.25, 0.08, 0.04))
+		else:
+			DrawUtil.rr_outline(self, rr, 20.0, Color(accent.r, accent.g, accent.b, 0.9 if hover else 0.5), 2.5)
+		_register(r, "card", key)
+
+	# Alt detay paneli
+	var panel := Rect2(off.x + 40.0, off.y + 388.0, 1200.0, 310.0)
+	DrawUtil.panel(self, panel, 26.0, Color(0.07, 0.05, 0.15, 0.94), Color(0.62, 0.5, 0.9, 0.45), 2.5)
+	var sel := CharacterData.get_char(selected_key)
+	var sel_accent: Color = sel["accent"]
+	var sel_accent2: Color = sel["accent2"]
+
+	# Sol: seçili güreşçinin büyük önizlemesi
+	var spot := Vector2(panel.position.x + 168.0, panel.end.y - 26.0)
+	DrawUtil.ellipse(self, Vector2(spot.x, spot.y + 6.0), 120.0, 22.0, Color(sel_accent.r, sel_accent.g, sel_accent.b, 0.22), 28)
+	DrawUtil.ellipse_outline(self, Vector2(spot.x, spot.y + 6.0), 120.0, 22.0, Color(sel_accent.r, sel_accent.g, sel_accent.b, 0.8), 3.0, 28)
+	FighterArt.draw_fighter(self, selected_key, spot, 1, 2.5, {"time": time})
+	# Dikey ayırıcı
+	DrawUtil.line(self, Vector2(panel.position.x + 318.0, panel.position.y + 26.0), Vector2(panel.position.x + 318.0, panel.end.y - 26.0), Color(0.62, 0.5, 0.9, 0.25), 2.0)
+
+	var tx := panel.position.x + 350.0
+	DrawUtil.text(self, f_disp, Vector2(tx, panel.position.y + 74.0), str(sel["name"]), 60, Color(1.0, 0.97, 0.92), Color(0.05, 0.03, 0.1, 0.95), 12)
+	DrawUtil.text(self, f_ui, Vector2(tx, panel.position.y + 106.0), str(sel["bio"]), 17, Color(0.86, 0.83, 0.96))
+
+	# Süper şeridi
+	DrawUtil.rr(self, Rect2(tx, panel.position.y + 124.0, 520.0, 58.0), 16.0, Color(0.04, 0.03, 0.09, 0.9))
+	DrawUtil.rr_outline(self, Rect2(tx, panel.position.y + 124.0, 520.0, 58.0), 16.0, Color(sel_accent.r, sel_accent.g, sel_accent.b, 0.9), 2.5)
+	DrawUtil.text(self, f_ui, Vector2(tx + 16.0, panel.position.y + 159.0), "SÜPER", 18, Color(0.8, 0.76, 0.95))
+	DrawUtil.text(self, f_disp, Vector2(tx + 500.0 - DrawUtil.text_width(f_disp, str(sel["super"]), 38), panel.position.y + 164.0), str(sel["super"]), 38, Color(sel_accent2.r, sel_accent2.g, sel_accent2.b).lightened(0.32), Color(0.05, 0.03, 0.1, 0.95), 8)
+
+	# Eşit güç satırı (altın kural)
+	DrawUtil.ellipse(self, Vector2(tx + 12.0, panel.position.y + 212.0), 11.0, 11.0, Color(1.0, 0.84, 0.3), 18)
+	DrawUtil.text_cv(self, f_disp, tx + 12.0, panel.position.y + 212.0, "=", 20, Color(0.2, 0.08, 0.05))
+	DrawUtil.text(self, f_ui, Vector2(tx + 32.0, panel.position.y + 218.0), "TÜM GÜREŞÇİLER BİREBİR EŞİT GÜÇTE!", 18, Color(1.0, 0.86, 0.42), Color(0.05, 0.03, 0.1, 0.9), 5)
+
+	# Eşit stat rozetleri
+	var stats := [
+		["CAN", str(EqualStats.MAX_HP)],
+		["HIZ", "%.1f" % EqualStats.SPEED],
+		["YUMRUK", str(EqualStats.PUNCH_DAMAGE)],
+		["ÇARP", str(EqualStats.SLAM_DAMAGE)],
+		["SÜPER", str(EqualStats.SUPER_DAMAGE)],
+		["4 VURUŞ", "%d%%" % EqualStats.SUPER_MAX],
+	]
+	var sx := tx
+	for st in stats:
+		var sw := 82.0
+		DrawUtil.rr(self, Rect2(sx, panel.position.y + 238.0, sw, 50.0), 12.0, Color(0.12, 0.09, 0.22, 0.92))
+		DrawUtil.rr_outline(self, Rect2(sx, panel.position.y + 238.0, sw, 50.0), 12.0, Color(0.5, 0.42, 0.8, 0.4), 1.6)
+		DrawUtil.text_c(self, f_ui, sx + sw * 0.5, panel.position.y + 258.0, str(st[0]), 11, Color(0.78, 0.74, 0.95))
+		DrawUtil.text_c(self, f_disp, sx + sw * 0.5, panel.position.y + 282.0, str(st[1]), 22, Color(1.0, 0.95, 0.82))
+		sx += sw + 8.0
+
+	# Sağ: düğmeler
+	var bx := panel.end.x - 26.0 - 278.0
+	var fight_rect := Rect2(bx, panel.position.y + 178.0, 278.0, 100.0)
+	_draw_button(fight_rect, "DÖVÜŞ!", "fight", "", true, f_disp, 58)
+	_register(fight_rect, "fight")
+	var reroll_rect := Rect2(bx, panel.position.y + 118.0, 278.0, 46.0)
+	_draw_button(reroll_rect, "RAKİBİ DEĞİŞTİR", "reroll", "", false, f_ui, 19)
+	_register(reroll_rect, "reroll")
+	# Rastgele rakip önizleme
+	DrawUtil.text(self, f_ui, Vector2(bx, panel.position.y + 50.0), "RAKİBİN (RASTGELE):", 14, Color(0.8, 0.76, 0.95))
+	DrawUtil.text(self, f_disp, Vector2(bx, panel.position.y + 92.0), "???  •  SÜRPRİZ RAKİP", 30, Color(1.0, 0.7, 0.62), Color(0.05, 0.03, 0.1, 0.9), 7)
+
+
+# ---------------------------------------------------------------- VS EKRANI
+
+func _draw_vs(off: Vector2, view: Vector2) -> void:
+	var t := screen_time
+	var u := clampf(t / 0.45, 0.0, 1.0)
+	var ease := 1.0 - pow(1.0 - u, 3.0)
+	var f_disp := DrawUtil.font_display()
+	var f_ui := DrawUtil.font_ui()
+	var p_data := CharacterData.get_char(selected_key)
+	var o_data := CharacterData.get_char(opponent_key)
+	var p_acc: Color = p_data["accent"]
+	var o_acc: Color = o_data["accent"]
+	var cx := off.x + DESIGN_W * 0.5
+	var cy := off.y + DESIGN_H * 0.5
+
+	# Arka plan: iki renkli yarı
+	draw_rect(Rect2(0.0, 0.0, view.x, view.y), Color(0.04, 0.025, 0.09))
+	draw_rect(Rect2(0.0, 0.0, cx, view.y), Color(0.07, 0.05, 0.15))
+	var left_grad_top := p_acc.darkened(0.45)
+	var right_grad_top := o_acc.darkened(0.45)
+	for i in 14:
+		var k := float(i) / 13.0
+		var col_l := left_grad_top.lerp(Color(0.05, 0.035, 0.1), k)
+		var col_r := right_grad_top.lerp(Color(0.05, 0.035, 0.1), k)
+		draw_rect(Rect2(0.0, view.y * float(i) / 14.0, cx, view.y / 14.0 + 1.0), Color(col_l.r, col_l.g, col_l.b, 0.75))
+		draw_rect(Rect2(cx, view.y * float(i) / 14.0, view.x - cx, view.y / 14.0 + 1.0), Color(col_r.r, col_r.g, col_r.b, 0.75))
+	# Işık huzmeleri
+	for k in 5:
+		var bx := cx - 420.0 + float(k) * 210.0
+		DrawUtil.poly(self, PackedVector2Array([
+			Vector2(bx - 18.0, off.y - 10.0), Vector2(bx + 18.0, off.y - 10.0),
+			Vector2(bx + 95.0 + sin(time * 1.3 + float(k)) * 50.0, off.y + DESIGN_H + 10.0),
+			Vector2(bx - 95.0 + sin(time * 1.3 + float(k)) * 50.0, off.y + DESIGN_H + 10.0),
+		]), Color(1.0, 0.92, 0.75, 0.05))
+
+	# Güreşçiler (içeri kayarak gelir)
+	var left_x := off.x + 250.0 - (1.0 - ease) * 320.0
+	var right_x := off.x + DESIGN_W - 250.0 + (1.0 - ease) * 320.0
+	var floor := off.y + 612.0
+	# sol zemin ışığı
+	DrawUtil.ellipse(self, Vector2(off.x + 250.0, floor), 190.0, 30.0, Color(p_acc.r, p_acc.g, p_acc.b, 0.28), 30)
+	DrawUtil.ellipse_outline(self, Vector2(off.x + 250.0, floor), 190.0, 30.0, Color(p_acc.r, p_acc.g, p_acc.b, 0.85), 4.0, 30)
+	DrawUtil.ellipse(self, Vector2(off.x + DESIGN_W - 250.0, floor), 190.0, 30.0, Color(o_acc.r, o_acc.g, o_acc.b, 0.28), 30)
+	DrawUtil.ellipse_outline(self, Vector2(off.x + DESIGN_W - 250.0, floor), 190.0, 30.0, Color(o_acc.r, o_acc.g, o_acc.b, 0.85), 4.0, 30)
+	FighterArt.draw_fighter(self, selected_key, Vector2(left_x, floor), 1, 2.9, {"time": time, "walk": 0.0})
+	FighterArt.draw_fighter(self, opponent_key, Vector2(right_x, floor), -1, 2.9, {"time": time})
+
+	# Kenar bilgileri
+	DrawUtil.rr(self, Rect2(off.x + 30.0, off.y + 26.0, 96.0, 34.0), 17.0, Color(0.06, 0.05, 0.12, 0.92))
+	DrawUtil.rr_outline(self, Rect2(off.x + 30.0, off.y + 26.0, 96.0, 34.0), 17.0, Color(0.25, 0.85, 1.0), 2.5)
+	DrawUtil.text_cv(self, f_ui, off.x + 78.0, off.y + 43.0, "SEN", 16, Color(1.0, 1.0, 1.0))
+	DrawUtil.rr(self, Rect2(off.x + DESIGN_W - 126.0, off.y + 26.0, 96.0, 34.0), 17.0, Color(0.06, 0.05, 0.12, 0.92))
+	DrawUtil.rr_outline(self, Rect2(off.x + DESIGN_W - 126.0, off.y + 26.0, 96.0, 34.0), 17.0, Color(1.0, 0.42, 0.45), 2.5)
+	DrawUtil.text_cv(self, f_ui, off.x + DESIGN_W - 78.0, off.y + 43.0, "RAKİP", 16, Color(1.0, 1.0, 1.0))
+
+	# İsimler ve süper adları (ortadan dışa doğru açılır)
+	var name_off := (1.0 - ease) * 60.0
+	DrawUtil.text_c(self, f_disp, off.x + 250.0 - name_off, off.y + 104.0, str(p_data["name"]), 62, Color(1.0, 0.97, 0.92), Color(0.05, 0.03, 0.1, 0.95), 14)
+	DrawUtil.text_c(self, f_ui, off.x + 250.0 - name_off, off.y + 134.0, "SÜPER: " + str(p_data["super"]), 19, Color(1.0, 0.86, 0.45), Color(0.05, 0.03, 0.1, 0.95), 6)
+	DrawUtil.text_c(self, f_disp, off.x + DESIGN_W - 250.0 + name_off, off.y + 104.0, str(o_data["name"]), 62, Color(1.0, 0.97, 0.92), Color(0.05, 0.03, 0.1, 0.95), 14)
+	DrawUtil.text_c(self, f_ui, off.x + DESIGN_W - 250.0 + name_off, off.y + 134.0, "SÜPER: " + str(o_data["super"]), 19, Color(1.0, 0.86, 0.45), Color(0.05, 0.03, 0.1, 0.95), 6)
+
+	# VS patlaması
+	var vs_pop := 1.0
+	if t < 0.5:
+		var v := clampf(t / 0.5, 0.0, 1.0)
+		vs_pop = 2.6 - 1.6 * (1.0 - pow(1.0 - v, 3.0))
+	var vs_bob := sin(time * 5.0) * 4.0
+	DrawUtil.ellipse(self, Vector2(cx, cy - 20.0 + vs_bob), 128.0 * vs_pop, 118.0 * vs_pop, Color(0.04, 0.03, 0.09, 0.92), 36)
+	DrawUtil.ellipse_outline(self, Vector2(cx, cy - 20.0 + vs_bob), 128.0 * vs_pop, 118.0 * vs_pop, Color(1.0, 0.84, 0.3), 8.0, 36)
+	DrawUtil.ellipse_outline(self, Vector2(cx, cy - 20.0 + vs_bob), 104.0 * vs_pop, 96.0 * vs_pop, Color(1.0, 0.84, 0.3, 0.45), 3.0, 30)
+	# şimşek çakması
+	if t > 0.15 and t < 0.4:
+		var fl := 1.0 - absf(clampf((t - 0.275) / 0.125, -1.0, 1.0))
+		DrawUtil.ellipse(self, Vector2(cx, cy - 20.0), 260.0 * vs_pop, 220.0 * vs_pop, Color(1.0, 0.95, 0.75, 0.16 * fl), 36)
+	draw_set_transform(Vector2(cx, cy + 22.0 + vs_bob), -0.05, Vector2(vs_pop, vs_pop))
+	var vs_text := "VS"
+	var vw := DrawUtil.text_width(f_disp, vs_text, 146)
+	draw_string(f_disp, Vector2(-vw * 0.5, 22.0), vs_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 146, Color(0.0, 0.0, 0.0, 0.5))
+	draw_string_outline(f_disp, Vector2(-vw * 0.5, 12.0), vs_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 146, 26, Color(0.05, 0.03, 0.1))
+	draw_string_outline(f_disp, Vector2(-vw * 0.5, 12.0), vs_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 146, 13, Color(0.85, 0.32, 0.15))
+	draw_string(f_disp, Vector2(-vw * 0.5, 12.0), vs_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 146, Color(1.0, 0.9, 0.45))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Alt yazı
+	var hint_alpha := clampf((t - 0.5) / 0.3, 0.0, 1.0)
+	if hint_alpha > 0.0:
+		DrawUtil.text_c(self, f_ui, cx, off.y + DESIGN_H - 22.0, "MAÇ BAŞLIYOR...  (geçmek için dokun)", 16, Color(1.0, 0.94, 0.8, 0.8 * hint_alpha), Color(0.05, 0.03, 0.1, 0.9 * hint_alpha), 5)
+
+
+# ---------------------------------------------------------------- SONUÇ EKRANI
+
+func _draw_result(off: Vector2, view: Vector2) -> void:
+	var t := screen_time
+	var fade := clampf(t / 0.35, 0.0, 1.0)
+	var f_disp := DrawUtil.font_display()
+	var f_ui := DrawUtil.font_ui()
+	var cx := off.x + DESIGN_W * 0.5
+
+	# Karartma
+	draw_rect(Rect2(0.0, 0.0, view.x, view.y), Color(0.03, 0.02, 0.07, 0.78 * fade))
+
+	var win_key := selected_key if player_won else opponent_key
+	var win_data := CharacterData.get_char(win_key)
+	var win_acc: Color = win_data["accent"]
+	var win_acc2: Color = win_data["accent2"]
+
+	# Kazananın arka ışığı
+	var pop := 1.0
+	if t < 0.4:
+		var u := clampf(t / 0.4, 0.0, 1.0)
+		pop = 0.5 + 0.5 * (1.0 - pow(1.0 - u, 3.0)) + 0.1 * sin(u * PI)
+	DrawUtil.ellipse(self, Vector2(cx, off.y + 360.0), 330.0 * pop, 300.0 * pop, Color(win_acc.r, win_acc.g, win_acc.b, 0.18 * fade), 40)
+	for k in 16:
+		var ang := TAU * float(k) / 16.0 + time * 0.25
+		var r1 := 250.0
+		var r2 := 380.0 + 40.0 * sin(time * 2.0 + float(k))
+		draw_line(Vector2(cx + cos(ang) * r1, off.y + 360.0 + sin(ang) * r1 * 0.8), Vector2(cx + cos(ang) * r2, off.y + 360.0 + sin(ang) * r2 * 0.8), Color(win_acc2.r, win_acc2.g, win_acc2.b, 0.18 * fade), 8.0, true)
+
+	# Başlık
+	var title := "KAZANDIN!" if player_won else "KAYBETTİN!"
+	var title_fill := Color(1.0, 0.88, 0.35) if player_won else Color(1.0, 0.5, 0.45)
+	var title_outline := Color(0.06, 0.04, 0.12)
+	DrawUtil.text_arcade(self, f_disp, cx, off.y + 150.0, title, int(120.0 * pop), Color(title_fill.r, title_fill.g, title_fill.b, fade), Color(title_outline.r, title_outline.g, title_outline.b, fade), 24, 8.0)
+	var sub := "NAKAVT!  %s KAZANDI" % str(win_data["name"]).to_upper() if player_won else "NAKAVT!  %s KAZANDI" % str(win_data["name"]).to_upper()
+	DrawUtil.text_c(self, f_ui, cx, off.y + 192.0, sub, 24, Color(1.0, 0.93, 0.78, fade), Color(0.05, 0.03, 0.1, 0.95 * fade), 7)
+
+	# Kazanan güreşçi
+	DrawUtil.ellipse(self, Vector2(cx, off.y + 482.0), 150.0, 24.0, Color(0.0, 0.0, 0.0, 0.35 * fade), 28)
+	DrawUtil.ellipse_outline(self, Vector2(cx, off.y + 482.0), 146.0, 23.0, Color(win_acc.r, win_acc.g, win_acc.b, 0.85 * fade), 4.0, 28)
+	FighterArt.draw_fighter(self, win_key, Vector2(cx, off.y + 478.0), 1, 2.9, {"time": time, "super_active": player_won, "walk": 0.0})
+	DrawUtil.text_c(self, f_disp, cx, off.y + 528.0, str(win_data["super"]), 44, Color(win_acc2.r, win_acc2.g, win_acc2.b).lightened(0.35), Color(0.05, 0.03, 0.1, 0.95), 10)
+
+	# Düğmeler (kısa bir gecikmeyle belirir)
+	if t > 0.35:
+		var r_rematch := Rect2(cx - 330.0, off.y + 588.0, 300.0, 86.0)
+		_draw_button(r_rematch, "RÖVANŞ!", "rematch", "", true, f_disp, 50)
+		_register(r_rematch, "rematch")
+		var r_reshape := Rect2(cx + 30.0, off.y + 588.0, 300.0, 86.0)
+		_draw_button(r_reshape, "KARAKTER SEÇ", "reshape", "", false, f_ui, 25)
+		_register(r_reshape, "reshape")

@@ -1,0 +1,44 @@
+; Engine configuration file.
+; Brawl Ringi - Godot 4.8 (Android + PC)
+
+config_version=5
+
+[application]
+
+config/name="Brawl Ringi"
+config/description="2D arena guresi - tum karakterler esit gucte!"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.8", "Mobile")
+config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.0705882, 0.0392157, 0.14902, 1)
+boot_splash/show_image=false
+config/quit_on_go_back=false
+
+[autoload]
+
+Sound="*res://scripts/engine/sound_manager.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+window/energy_saving/keep_screen_on=true
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=false
+
+[physics]
+
+common/physics_ticks_per_second=60
+common/max_physics_steps_per_frame=4
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.0705882, 0.0392157, 0.14902, 1)

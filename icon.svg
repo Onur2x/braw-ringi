@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0%" stop-color="#4C1D95"/>
+      <stop offset="55%" stop-color="#2A115E"/>
+      <stop offset="100%" stop-color="#120823"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFE15A"/>
+      <stop offset="55%" stop-color="#FFC107"/>
+      <stop offset="100%" stop-color="#E08A00"/>
+    </linearGradient>
+    <linearGradient id="leather" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3B2A6B"/>
+      <stop offset="100%" stop-color="#17102E"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <!-- ring ropes -->
+  <path d="M70 108 Q256 88 442 108" stroke="#EF233C" stroke-width="14" fill="none" stroke-linecap="round"/>
+  <path d="M70 148 Q256 128 442 148" stroke="#F1FAEE" stroke-width="14" fill="none" stroke-linecap="round"/>
+  <path d="M70 188 Q256 168 442 188" stroke="#3A86FF" stroke-width="14" fill="none" stroke-linecap="round"/>
+  <!-- championship belt -->
+  <path d="M56 266 C120 232 392 232 456 266 L456 356 C392 322 120 322 56 356 Z" fill="url(#leather)" stroke="#0E0A1E" stroke-width="10" stroke-linejoin="round"/>
+  <circle cx="256" cy="304" r="104" fill="url(#gold)" stroke="#0E0A1E" stroke-width="12"/>
+  <circle cx="256" cy="304" r="80" fill="#1B1238" stroke="#FFE15A" stroke-width="8"/>
+  <!-- star -->
+  <path d="M256 244 L273 286 L318 288 L283 316 L294 360 L256 336 L218 360 L229 316 L194 288 L239 286 Z" fill="url(#gold)" stroke="#0E0A1E" stroke-width="8" stroke-linejoin="round"/>
+  <!-- side plates -->
+  <circle cx="108" cy="306" r="26" fill="url(#gold)" stroke="#0E0A1E" stroke-width="8"/>
+  <circle cx="404" cy="306" r="26" fill="url(#gold)" stroke="#0E0A1E" stroke-width="8"/>
+  <!-- text -->
+  <text x="256" y="470" font-family="Arial Black, Impact, sans-serif" font-size="58" font-weight="900" text-anchor="middle" fill="#FFE15A" stroke="#0E0A1E" stroke-width="10" paint-order="stroke" letter-spacing="2">BRAWL</text>
+</svg>

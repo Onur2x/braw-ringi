@@ -1,0 +1,11 @@
+# Godot
+.godot/
+*.translation
+# Android yerel build sablonu (android_source.zip'ten kurulur; tools/export_android.bat indirir/kurar)
+android/
+# Build ciktilari
+build/
+# Ekran goruntusu dogrulama ciktilari
+tests/shots/
+# OS
+Thumbs.db
