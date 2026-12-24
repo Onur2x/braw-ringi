@@ -83,13 +83,19 @@ tests/test_engine.gd     Headless motor testleri (151 kontrol)
 tests/shot.gd            Gerçek sahneden ekran görüntüsü aracı → tests/shots/
 tests/make_icons.gd      icon.svg → PNG ikon üretici
 tools/export_android.bat Android APK derleme betiği
+tools/play_pc.bat        PC'de oyunu başlatma (çift tıkla)
 ```
 
 ## Çalıştırma
 
 Godot 4.8 gerekir. Bu makinede Godot: `D:\akvaryum\.toolchain\godot48\Godot_v4.8-stable_win64_console.exe`.
 
+En kolayı: `tools\play_pc.bat` dosyasına **çift tıkla** (ilk çalıştırmada sınıf önbelleği yoksa otomatik `--import` yapar, Godot'yu bulamazsa nerede arayacağını söyler).
+
 ```bat
+:: Betikle başlat
+tools\play_pc.bat
+
 :: Editörde aç
 Godot_v4.8-stable_win64.exe --path "D:\braw ring" -e
 
