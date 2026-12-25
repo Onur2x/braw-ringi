@@ -497,6 +497,8 @@ func _draw_one_fighter(world: Vector2, f: FighterState) -> void:
 		"super_active": f.is_super_active,
 		"punch": 0.0,
 		"walk": float(_walk_p[f.is_player]),
+		# Oyuncunun marketten kuşandığı kozmetik (rakip varsayılan görünümde kalır).
+		"cosmetic": Shop.equipped_id(f.char_key) if f.is_player else "",
 	}
 	if f.is_punching():
 		var p := clampf(1.0 - float(f.attack_timer) / float(EqualStats.PUNCH_LOCK_TICKS), 0.0, 1.0)

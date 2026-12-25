@@ -28,6 +28,8 @@ func _snap(shot_name: String) -> void:
 
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
+	# Görüntü testi gerçek kayıt dosyasına dokunmasın ve deterministik olsun.
+	Shop.reset_memory_for_tests()
 	var scene: PackedScene = load("res://scenes/Main.tscn")
 	if scene == null:
 		print("[SHOT] Main.tscn yuklenemedi!")
@@ -44,6 +46,24 @@ func _run() -> void:
 	await _wait(0.15)
 	await _snap("02_title_help")
 	main.menu._on_action("help", "")
+
+	# Market ekranı (yalnızca kozmetik): rhea için ALTIN SERİ ve ZIRH görünümü
+	Shop.add_coins(650)
+	Shop.buy("rhea", "gold")
+	main.menu._on_action("shop", "")
+	await _wait(0.4)
+	await _snap("02b_shop_gold")
+	main.menu._on_action("shop_item", "armor")
+	await _wait(0.25)
+	await _snap("02c_shop_armor_select")
+	main.menu._on_action("shop_action", "")  # ZIRH'ı 350 altına satın al (650-250-350=50)
+	await _wait(0.25)
+	await _snap("02d_shop_armor_bought")
+	main.menu._on_action("shop_char", "iosky")
+	await _wait(0.2)
+	await _snap("02e_shop_iosky")
+	main.menu._on_action("back", "")
+	await _wait(0.2)
 
 	# Karakter seçimi
 	main.menu.show_select("iosky")

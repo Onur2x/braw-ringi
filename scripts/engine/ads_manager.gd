@@ -12,6 +12,12 @@ extends Node
 ##   2) Aşağıdaki USE_TEST_ADS = false yapıp INTERSTITIAL_ANDROID_PROD'ya gerçek birim ID'nizi yazın.
 
 signal ad_closed(shown: bool)
+## Ödüllü reklam tamamlandı (kullanıcı ödülü hak etti): Main altını ikiye katlar.
+signal rewarded_earned()
+## Ödüllü reklam kapandı (ödül alınmış ya da alınmamış olabilir).
+signal rewarded_closed()
+## Ödüllü reklam yüklenip gösterime hazır oldu (sonuç ekranı butonu anında açılır).
+signal rewarded_ready()
 
 # ---------------------------------------------------------------- ayarlar
 ## true iken Google'ın resmî TEST reklamları gösterilir (güvenli, gelir getirmez).
@@ -22,6 +28,10 @@ const TEST_APP_ID := "ca-app-pub-3940256099942544~3347511713"
 const TEST_INTERSTITIAL_ANDROID := "ca-app-pub-3940256099942544/1033173712"
 ## Gerçek (canlı) geçiş reklamı birim ID'si — AdMob panelinizden kopyalayın.
 const INTERSTITIAL_ANDROID_PROD := ""
+## Test ödüllü reklam birim ID'si (Android).
+const TEST_REWARDED_ANDROID := "ca-app-pub-3940256099942544/5224354917"
+## Gerçek (canlı) ödüllü reklam birim ID'si — AdMob panelinizden kopyalayın.
+const REWARDED_ANDROID_PROD := ""
 ## Kaç maçta bir reklam gösterileceği (2 = ilk maç reklamsız, sonra her 2. maçta).
 const INTERSTITIAL_EVERY_N_MATCHES := 2
 ## Test sırasında UMP onay formunu EEA gibi davranmaya zorlamak için true yapın.
@@ -35,6 +45,13 @@ var _showing: bool = false
 var _ad = null
 var _matches_since_ad: int = 0
 var _load_callback = null
+# Ödüllü reklam (sonuç ekranında "2X ALTIN" için)
+var _rewarded_ad = null
+var _rewarded_loading: bool = false
+var _rewarded_showing: bool = false
+var _rewarded_earned: bool = false
+var _rewarded_load_callback = null
+var _rewarded_listener = null
 
 
 func _ready() -> void:
@@ -69,6 +86,17 @@ func get_interstitial_unit_id() -> String:
 	if USE_TEST_ADS or INTERSTITIAL_ANDROID_PROD.is_empty():
 		return TEST_INTERSTITIAL_ANDROID
 	return INTERSTITIAL_ANDROID_PROD
+
+
+func get_rewarded_unit_id() -> String:
+	if USE_TEST_ADS or REWARDED_ANDROID_PROD.is_empty():
+		return TEST_REWARDED_ANDROID
+	return REWARDED_ANDROID_PROD
+
+
+## Sonuç ekranındaki "2X ALTIN İZLE" düğmesi görünsün mü?
+func is_rewarded_ready() -> bool:
+	return _enabled and _rewarded_ad != null and not _rewarded_loading and not _rewarded_showing
 
 
 # ---------------------------------------------------------------- açılış: UMP onayı -> MobileAds -> ön yükleme
@@ -115,6 +143,7 @@ func _on_consent_done() -> void:
 	listener.on_initialization_complete = func(_status) -> void:
 		_initialized = true
 		_load_interstitial()
+		_load_rewarded()
 	MobileAds.initialize(listener)
 
 
@@ -199,3 +228,81 @@ func _audio_muted(mute: bool) -> void:
 	var master := AudioServer.get_bus_index("Master")
 	if master >= 0:
 		AudioServer.set_bus_mute(master, mute)
+
+
+# ---------------------------------------------------------------- ödüllü reklam (2X ALTIN)
+
+func _load_rewarded() -> void:
+	if not _enabled or _rewarded_loading or _rewarded_showing or _rewarded_ad != null or not _initialized:
+		return
+	_rewarded_loading = true
+	var cb = RewardedAdLoadCallback.new()
+	cb.on_ad_loaded = func(ad) -> void: _on_rewarded_loaded(ad)
+	cb.on_ad_failed_to_load = func(err) -> void: _on_rewarded_failed_to_load(err)
+	_rewarded_load_callback = cb
+	RewardedAdLoader.new().load(get_rewarded_unit_id(), AdRequest.new(), cb)
+
+
+func _on_rewarded_loaded(ad) -> void:
+	_rewarded_loading = false
+	if _rewarded_showing:
+		ad.destroy()
+		return
+	_rewarded_ad = ad
+	var content = FullScreenContentCallback.new()
+	content.on_ad_showed_full_screen_content = func() -> void:
+		pass
+	content.on_ad_impression = func() -> void:
+		pass
+	content.on_ad_clicked = func() -> void:
+		pass
+	content.on_ad_dismissed_full_screen_content = func() -> void:
+		_finish_rewarded.call_deferred()
+	content.on_ad_failed_to_show_full_screen_content = func(err) -> void:
+		push_warning("[Ads] Ödüllü reklam gösterilemedi: " + str(err.message))
+		_finish_rewarded.call_deferred()
+	ad.full_screen_content_callback = content
+	rewarded_ready.emit()
+
+
+func _on_rewarded_failed_to_load(err) -> void:
+	_rewarded_loading = false
+	push_warning("[Ads] Ödüllü reklam yüklenemedi: " + str(err.message))
+	get_tree().create_timer(25.0, true).timeout.connect(_load_rewarded)
+
+
+## "2X ALTIN" düğmesi: ödüllü reklamı gösterir. Reklam açıldıysa true döner.
+## Ödül kazanılınca `rewarded_earned` sinyali yayılır; reklam kapanınca yeni reklam yüklenir.
+func show_rewarded() -> bool:
+	if not _enabled or _rewarded_showing or _rewarded_ad == null or not _initialized:
+		return false
+	_rewarded_showing = true
+	_rewarded_earned = false
+	_audio_muted(true)
+	var listener = OnUserEarnedRewardListener.new()
+	listener.on_user_earned_reward = func(_item) -> void:
+		if not _rewarded_earned:
+			_rewarded_earned = true
+			rewarded_earned.emit()
+	_rewarded_listener = listener
+	_rewarded_ad.show(listener)
+	return true
+
+
+func is_rewarded_showing() -> bool:
+	return _rewarded_showing
+
+
+func _finish_rewarded() -> void:
+	if not _rewarded_showing:
+		return
+	_rewarded_showing = false
+	_audio_muted(false)
+	if _rewarded_ad != null:
+		_rewarded_ad.destroy()
+		_rewarded_ad = null
+	_rewarded_load_callback = null
+	_rewarded_listener = null
+	# Ödül alınmadıysa (kullanıcı erken kapattı) tekrar denenebilsin diye yeniden yükle.
+	_load_rewarded.call_deferred()
+	rewarded_closed.emit()

@@ -22,7 +22,7 @@ Tek raunt, tek tur. Rakibin canı 0 olunca **K.O.** ve maç biter.
 
 - Süper barı **4 isabetli yumrukla** dolar (25 × 4 = 100). Süper ıska geçerse bar sıfırlanır.
 - Rakip AI: oyuncuyla **aynı kuralları ve aynı hasarı** kullanır — mesafe 105 px'ten fazlaysa oyuncuya yürür, ara sıra zıplar (bazen havada ÇARP'a dönüşür), menzildeyken bekleme süresi uygunsa yumruk atar, barı dolunca süperini kullanır.
-- Maç sonunda **"KAZANDIN!" / "KAYBETTİN!"** ekranı: **RÖVANŞ!** aynı eşleşmeyi anında yeniden başlatır, **KARAKTER SEÇ** seçim ekranına döner.
+- Maç sonunda **"KAZANDIN!" / "KAYBETTİN!"** ekranı: **RÖVANŞ!** aynı eşleşmeyi anında yeniden başlatır, **KARAKTER SEÇ** seçim ekranına döner, **MARKET**'e gidilebilir. Kazanılan altın ve (Android'de reklam hazırsa) **REKLAM İZLE • 2X ALTIN** düğmesi bu ekranda görünür.
 
 ### Kademeli zorluk (`scripts/data/difficulty.gd`)
 
@@ -75,21 +75,33 @@ Görseller harici sprite değil, Godot `_draw` vektör katmanlarıyla (`scripts/
 
 Sesler (`Sound` autoload, `scripts/engine/sound_manager.gd`) çalışma anında sentezlenir (dosya yok): zil, yumruk, çarpma, zıplama, ıslık, süper, K.O., tezahürat, tıklama.
 
+## Market ve Altın (yalnızca kozmetik)
+
+Başlık ekranındaki **MARKET • KOZMETİK** düğmesiyle (veya sonuç ekranındaki **MARKET** ile) açılır. Market'te **güç, zırh istatistiği, silah hasarı satılmaz** — altın kural gereği her şey yalnızca görünümdür.
+
+- **Altın kazanma:** Galibiyette `50 + zorluk seviyesi × 8` (seviye 0'da 50, en yüksek seviyede 146), yenilgide 15 altın. Bakiye sağ üstte görünür.
+- **Ürünler (her güreşçi için ayrı satın alınır):** ALTIN SERİ kostümü (250), ZIRH omuzlukları (350), ŞAMPİYON KEMERİ (450), ÇELİK SANDALYE (600).
+- Satın alınan kozmetik otomatik kuşanılır; **KUŞAN / ÇIKAR / VARSAYILAN** ile değiştirilir. Kuşanılan kozmetik karakter kartında, seçim önizlemesinde, VS ekranında, maçta ve sonuç ekranında görünür. Rakip daima varsayılan görünümdedir.
+- İlerleme `user://brawl_shop.cfg` dosyasında saklanır (altın, sahip olunanlar, kuşanılanlar). Zorluk kaydı ayrı dosyadadır (`user://brawl_ring.cfg`).
+- **2X ALTIN (ödüllü reklam):** Android'de ödüllü reklam yüklendiyse sonuç ekranında **REKLAM İZLE • 2X ALTIN** düğmesi çıkar. Ödül yalnızca reklam izlenip `on_user_earned_reward` tetiklendiğinde verilir; kullanıcı erken kapatırsa altın artmaz. Maç başına bir kez kullanılabilir.
+
 ## Reklamlar (AdMob)
 
-Geçiş (interstitial) reklamı yalnızca **Android'de** çalışır; PC'de oyun tamamen reklamsızdır.
+Reklamlar yalnızca **Android'de** çalışır; PC'de oyun tamamen reklamsızdır.
 
 - Eklenti: [Poing Studios Godot AdMob Plugin](https://github.com/poingstudios/godot-admob-plugin) v5.1.0 (`addons/admob`, MIT) + Google Mobile Ads SDK.
-- Yöneten kod: `scripts/engine/ads_manager.gd` (`Ads` autoload). Açılışta AB için UMP rıza formu (gerekliyse) → `MobileAds.initialize()` → reklamı önceden yükler.
-- Gösterim: **ilk maç reklamsız**, sonra her 2. maçın sonunda (KO animasyonu bittikten, sonuç ekranı açılmadan önce) reklam gösterilir; kapanınca sonuç ekranı açılır. Reklam hazır değilse (internet yok vb.) atlanır, oyun beklemez. Reklam sırasında ses kısılır.
+- Yöneten kod: `scripts/engine/ads_manager.gd` (`Ads` autoload). Açılışta AB için UMP rıza formu (gerekliyse) → `MobileAds.initialize()` → geçiş ve ödüllü reklamı önceden yükler.
+- **Geçiş reklamı:** İlk maç reklamsız, sonra her 2. maçın sonunda (KO animasyonu bittikten, sonuç ekranı açılmadan önce) gösterilir; kapanınca sonuç ekranı açılır. Reklam hazır değilse (internet yok vb.) atlanır, oyun beklemez.
+- **Ödüllü reklam:** Sonuç ekranındaki "2X ALTIN" düğmesiyle isteğe bağlı izlenir; ödül callback'i gelmeden altın verilmez, reklam kapanınca yenisi önceden yüklenir.
+- Reklam sırasında oyun sesi/tezahüratı kısılır; geri tuşu ve Esc reklam açıkken oyunu kapatmaz/bozmaz.
 - Şu an **Google'ın test reklamları** açık (`USE_TEST_ADS = true`) — gelir getirmez, güvenlidir.
 
 ### Gerçek reklamları açmak (yayın öncesi zorunlu)
 
-1. [AdMob](https://admob.google.com) hesabında uygulamayı ekleyin (Android, `com.onur.brawlringi`).
+1. [AdMob](https://admob.google.com) hesabında uygulamayı ekleyin (Android, `com.onur.brawlringi`) ve **2 reklam birimi** oluşturun: Geçiş (interstitial) ve Ödüllü (rewarded).
 2. **App ID**'yi `project.godot` → `[admob]` → `general/android/app_id = "ca-app-pub-XXXX~YYYY"` satırına yazın (şu an yoksa varsayılan test App ID'si kullanılır).
-3. Geçiş reklamı birim ID'sini `scripts/engine/ads_manager.gd` içindeki `INTERSTITIAL_ANDROID_PROD` sabitine yazın ve `USE_TEST_ADS = false` yapın.
-4. Gradle build gerekir (`export_presets.cfg` → Use Gradle Build zaten açık); APK'yı yeniden derleyin.
+3. `scripts/engine/ads_manager.gd` içindeki `INTERSTITIAL_ANDROID_PROD` ve `REWARDED_ANDROID_PROD` sabitlerine gerçek birim ID'lerini yazın ve `USE_TEST_ADS = false` yapın.
+4. Gradle build gerekir (`export_presets.cfg` → Use Gradle Build zaten açık); APK'yı yeniden derleyin. Gerçek reklamlar yalnızca cihazda test edilebilir.
 
 ## Proje Yapısı
 
@@ -100,21 +112,22 @@ scripts/
   main.gd                Akış durum makinesi: MENÜ → MAÇ → SONUÇ, klavye + dokunma girişi
   data/equal_stats.gd    Tüm denge sabitleri (eşit güç)
   data/difficulty.gd     Kademeli rakip zorluğu: 13 seviye, davranış eğrisi, kayıt
+  data/shop.gd           Market + altın ekonomisi (yalnızca kozmetik, user://brawl_shop.cfg)
   data/character_data.gd 6 karakter: isim, süper, bio, renkler
   model/fighter_state.gd Güreşçi durumu (x, y, hız, can, süper, cooldown, stun...)
   engine/game_engine.gd  Tüm mekanik: hareket, zıplama/çarpma, yumruk, süper, AI, KO, sinyaller
   engine/sound_manager.gd Sound autoload: sentez PCM sesler + SoundPool tarzı eşzamanlı çalma
-  engine/ads_manager.gd  Ads autoload: AdMob geçiş reklamı + UMP rıza (sadece Android)
+  engine/ads_manager.gd  Ads autoload: AdMob geçiş + ödüllü reklam + UMP rıza (sadece Android)
   ui/draw_util.gd        Yuvarlak kutu, çizgi, gölgeli metin yardımcıları
   ui/fighter_art.gd      Vektör güreşçi çizimi (6 görünüm, pozlar, hasar ifadeleri)
   ui/arena_view.gd       Arena, seyirci, ring, güreşçiler, efektler, SUPER banner, K.O. damgası
   ui/hud.gd              Can barları, süper barı, RAUNT/VS göstergesi
   ui/touch_controls.gd   Dokunmatik kontroller (çoklu dokunuş + fare)
-  ui/menu.gd             Başlık, nasıl oynanır, karakter seçimi, VS, sonuç
+  ui/menu.gd             Başlık, nasıl oynanır, karakter seçimi, market, VS, sonuç
 assets/fonts/            Bangers + Russo One (OFL lisanslı)
 assets/icon_*.png        Uygulama ikonları (icon.svg'den üretilir)
 addons/admob/            Poing Studios AdMob eklentisi (MIT) + Android kütüphaneleri
-tests/test_engine.gd     Headless motor testleri (170 kontrol)
+tests/test_engine.gd     Headless motor testleri (215 kontrol)
 tests/shot.gd            Gerçek sahneden ekran görüntüsü aracı → tests/shots/
 tests/make_icons.gd      icon.svg → PNG ikon üretici
 tools/export_android.bat Android APK derleme betiği
@@ -162,7 +175,8 @@ tools\export_android.bat
 ### Yayın öncesi yapılacaklar (yol haritası)
 
 - [ ] Gerçek cihaz/emülatörde dokunmatik kontrol, çoklu dokunuş ve performans testi
-- [ ] AdMob gerçek App ID + geçiş birim ID'si girip `USE_TEST_ADS = false` yapma (bkz. "Reklamlar")
+- [ ] AdMob gerçek App ID + geçiş + ödüllü birim ID'lerini girip `USE_TEST_ADS = false` yapma (bkz. "Reklamlar")
+- [ ] Ödüllü reklamı ve altın 2x akışını gerçek cihazda doğrulama (test ID'leriyle önce dene)
 - [ ] Gizlilik politikası URL'si (reklam olduğu için Google Play zorunlu tutar), Play **Data Safety** formu, içerik derecelendirme, reklam beyanı
 - [ ] Release AAB: kendi upload keystore'unuz (Play App Signing), `version/code` artışı, mağaza görselleri
 - [ ] Karakter adlarını/lakaplarını kurgusal isimlerle değiştirme (marka riski)

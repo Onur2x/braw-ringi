@@ -25,6 +25,7 @@ func _initialize() -> void:
 	_test_separation_and_bounds()
 	_test_no_per_character_stats()
 	_test_difficulty_ramp()
+	_test_shop_and_cosmetics()
 	print("")
 	if _failed == 0:
 		print("SONUC: TUM MOTOR TESTLERI GECTI (%d kontrol)" % _passed)
@@ -648,3 +649,84 @@ func _test_difficulty_ramp() -> void:
 				hit = i + 1
 		first.append(hit)
 	check(first[0] > 0 and first[1] > 0 and first[0] > first[1], "NORMAL AI ilk vuruşu EFSANE'den daha geç yapar (NORMAL %d tick, EFSANE %d tick)" % [first[0], first[1]])
+
+
+func _test_shop_and_cosmetics() -> void:
+	print("[17] Market + altın: yalnızca kozmetik, güç satılmaz, eşitlik korunur")
+	Shop.reset_memory_for_tests()
+	check_eq(Shop.ITEMS.size(), 4, "Markette 4 kozmetik ürün var")
+	check_eq(Shop.coins, 0, "Yeni oyuncu 0 altınla başlar")
+	# Katalogda hasar/can/hız/güç gibi istatistik alanı olmamalı (altın kural).
+	var allowed := ["id", "name", "kind", "price", "desc"]
+	var only_cosmetic := true
+	var ids_seen := {}
+	for it in Shop.ITEMS:
+		for k in it.keys():
+			if not allowed.has(str(k)):
+				only_cosmetic = false
+		ids_seen[str(it["id"])] = true
+	check(only_cosmetic, "Ürün tanımlarında yalnızca kozmetik alanlar var (id/ad/tür/fiyat/açıklama)")
+	check_eq(ids_seen.size(), 4, "Ürün kimlikleri benzersiz")
+	# Altın ödülleri: galibiyet 50 + seviye x 8, yenilgi 15.
+	check_eq(Shop.reward_for(true, 0), 50, "Seviye 0 galibiyet ödülü 50 altın")
+	check_eq(Shop.reward_for(true, 1), 58, "Seviye 1 galibiyet ödülü 58 altın")
+	check_eq(Shop.reward_for(true, Difficulty.MAX_LEVEL), 146, "En yüksek seviye galibiyet ödülü 146 altın")
+	check_eq(Shop.reward_for(true, 99), 146, "Zorluk seviyesi ödülde MAX_LEVEL'a kırpılır")
+	check_eq(Shop.reward_for(false, 12), 15, "Yenilgi ödülü her seviyede 15 altın")
+	check_eq(Shop.reward_for(false, 0), 15, "Seviye 0 yenilgi ödülü 15 altın")
+	# Yetersiz altınla satın alma reddedilir.
+	Shop.add_coins(30)
+	check(not Shop.can_buy("rhea", "gold"), "30 altınla 250 altınlık kostüm alınamaz")
+	check(not Shop.buy("rhea", "gold"), "Yetersiz altında buy() false döner")
+	check_eq(Shop.coins, 30, "Başarısız satın alma altını düşürmez")
+	check(not Shop.is_owned("rhea", "gold"), "Başarısız satın alma sahiplik eklemez")
+	# Yeterli altınla satın alma: altın düşer, sahiplik eklenir, otomatik kuşanılır.
+	Shop.add_coins(220)
+	check_eq(Shop.coins, 250, "Altın toplamı 250 oldu")
+	check(Shop.can_buy("rhea", "gold"), "250 altınla ALTIN SERİ alınabilir")
+	check(Shop.buy("rhea", "gold"), "ALTIN SERİ satın alındı")
+	check_eq(Shop.coins, 0, "Satın almada 250 altın düştü")
+	check(Shop.is_owned("rhea", "gold"), "ALTIN SERİ Rhea için sahiplenildi")
+	check(Shop.is_equipped("rhea", "gold"), "Satın alınan kozmetik otomatik kuşanıldı")
+	check(not Shop.buy("rhea", "gold"), "Aynı kozmetik ikinci kez satın alınamaz")
+	# Sahiplik karaktere özeldir.
+	check(not Shop.is_owned("cena", "gold"), "Rhea'nın kostümü Cena için sahiplenilmez")
+	check_eq(Shop.equipped_id("cena"), "", "Cena varsayılan görünümde kalır")
+	# Kuşanma / çıkarma / sahip olunmayanı kuşanma.
+	Shop.add_coins(500)
+	check(Shop.buy("rhea", "armor"), "Rhea için ZIRH (350) satın alındı")
+	check_eq(Shop.coins, 150, "ZIRH sonrası 150 altın kaldı")
+	check_eq(Shop.equipped_id("rhea"), "armor", "Yeni alınan ZIRH kuşanıldı, ALTIN SERİ sahipliği korunur")
+	check(Shop.is_owned("rhea", "gold"), "Önceki kostüm hâlâ sahip olunanlar listesinde")
+	check(Shop.equip("rhea", "gold"), "Sahip olunan ALTIN SERİ'ye geçilebilir")
+	check_eq(Shop.equipped_id("rhea"), "gold", "Kuşanılan kozmetik güncellendi")
+	check(not Shop.equip("rhea", "chair"), "Sahip olunmayan ÇELİK SANDALYE kuşanılamaz")
+	check_eq(Shop.equipped_id("rhea"), "gold", "Başarısız kuşanma seçimi bozmaz")
+	check(Shop.equip("rhea", "default"), "Varsayılan görünüme dönülebilir")
+	check_eq(Shop.equipped_id("rhea"), "", "Varsayılan görünümde kuşanılan kozmetik yok")
+	check(Shop.is_owned("rhea", "gold") and Shop.is_owned("rhea", "armor"), "Varsayılana dönünce sahiplikler silinmez")
+	# Farklı karakter kendi kozmetiğini ayrı alır.
+	Shop.add_coins(600)
+	check(Shop.buy("iosky", "chair"), "Iyo Sky için ÇELİK SANDALYE (600) alındı")
+	check_eq(Shop.coins, 150, "ÇELİK SANDALYE sonrası kalan altın 150")
+	check_eq(Shop.equipped_id("iosky"), "chair", "Iyo Sky ÇELİK SANDALYE kuşandı")
+	check_eq(Shop.equipped_id("rhea"), "", "Rhea'nın görünümü etkilenmedi")
+	check(not Shop.is_owned("iosky", "gold"), "Iyo Sky'da Rhea'nın kostümü yok")
+	# Altın kural: satın alımlardan sonra hasar/can/hız değişmez.
+	var e := new_engine("rhea", "cena", 71)
+	place(e, 500.0, 560.0)
+	step_passive(e, {"punch": true})
+	check_eq(e.opponent.hp, 100 - EqualStats.PUNCH_DAMAGE, "Kozmetik kuşanan güreşçinin yumruk hasarı yine 11 (güç satılmaz)")
+	check_eq(EqualStats.MAX_HP, 100, "MAX_HP sabiti değişmedi (100)")
+	check_eq(EqualStats.SPEED, 5.6, "SPEED sabiti değişmedi (5.6)")
+	check_eq(EqualStats.SLAM_DAMAGE, 16, "SLAM_DAMAGE sabiti değişmedi (16)")
+	check_eq(EqualStats.SUPER_DAMAGE, 28, "SUPER_DAMAGE sabiti değişmedi (28)")
+	# Satın alma pahalılık sırası: katalog fiyatları artan düzende ve pozitif.
+	var prices := []
+	for it in Shop.ITEMS:
+		prices.append(int(it["price"]))
+	var ascending := true
+	for i in range(1, prices.size()):
+		if prices[i] <= prices[i - 1]:
+			ascending = false
+	check(ascending and prices[0] > 0, "Kozmetik fiyatları pozitif ve artan sırada")

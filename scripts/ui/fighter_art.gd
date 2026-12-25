@@ -74,15 +74,94 @@ static func draw_local(ci: CanvasItem, key: String, opts: Dictionary = {}) -> vo
 
 
 static func _draw_local(ci: CanvasItem, key: String, opts: Dictionary) -> void:
+	var cosmetic := str(opts.get("cosmetic", ""))
 	var look: Dictionary = LOOKS.get(key, LOOKS["rhea"])
+	if cosmetic == "gold":
+		look = _gold_look(look)
 	var flash := clampf(float(opts.get("flash", 0.0)), 0.0, 1.0)
 	var pal := _palette(look, flash)
+	# Kozmetikler yalnızca görünümdür; duruş, boyut ve hareket değişmez.
+	if cosmetic == "chair":
+		_cosmetic_chair(ci, flash)
 	_back_layer(ci, key, pal, opts)
 	_legs(ci, key, pal, look, opts)
 	_torso(ci, key, pal, look, opts)
 	_arm(ci, key, pal, look, opts, false)
 	_head(ci, key, pal, look, opts)
 	_arm(ci, key, pal, look, opts, true)
+	if cosmetic == "armor":
+		_cosmetic_armor(ci, flash)
+	elif cosmetic == "belt":
+		_cosmetic_belt(ci, flash)
+
+
+## "Altın Seri" kostümü: siyah-altın palet (taban görünümün renkleri değiştirilir).
+static func _gold_look(base: Dictionary) -> Dictionary:
+	var look := base.duplicate()
+	look["torso"] = Color(0.10, 0.09, 0.13)
+	look["sleeve"] = Color(0.10, 0.09, 0.13)
+	look["leg"] = Color(0.08, 0.07, 0.11)
+	look["wrist"] = Color(0.14, 0.12, 0.08)
+	look["boot"] = Color(0.88, 0.70, 0.24)
+	look["boot_accent"] = Color(1.0, 0.93, 0.62)
+	look["glove"] = Color(0.92, 0.76, 0.32)
+	look["accent"] = Color(1.0, 0.80, 0.26)
+	look["accent2"] = Color(1.0, 0.94, 0.68)
+	return look
+
+
+static func _gold(c: Color, flash: float) -> Color:
+	return _c(c, flash)
+
+
+## Sırtındaki katlanır çelik sandalye (gövdenin arkasında çizilir).
+static func _cosmetic_chair(ci: CanvasItem, flash: float) -> void:
+	var steel := _gold(Color(0.72, 0.74, 0.80), flash)
+	var light := _gold(Color(0.90, 0.92, 0.96), flash)
+	# Arka dayama
+	DrawUtil.rr(ci, Rect2(-17.0, -126.0, 34.0, 38.0), 6.0, INK)
+	DrawUtil.rr(ci, Rect2(-14.0, -123.0, 28.0, 32.0), 4.0, steel)
+	DrawUtil.rr(ci, Rect2(-10.0, -118.0, 20.0, 4.0), 2.0, light)
+	DrawUtil.rr(ci, Rect2(-10.0, -104.0, 20.0, 4.0), 2.0, light)
+	# Oturak
+	DrawUtil.rr(ci, Rect2(-24.0, -92.0, 48.0, 11.0), 4.0, INK)
+	DrawUtil.rr(ci, Rect2(-21.0, -90.0, 42.0, 7.0), 3.0, steel)
+	# Bacaklar
+	DrawUtil.line(ci, Vector2(-18.0, -82.0), Vector2(-24.0, -22.0), INK, 5.0)
+	DrawUtil.line(ci, Vector2(-18.0, -82.0), Vector2(-24.0, -22.0), steel, 3.0)
+	DrawUtil.line(ci, Vector2(18.0, -82.0), Vector2(25.0, -26.0), INK, 5.0)
+	DrawUtil.line(ci, Vector2(18.0, -82.0), Vector2(25.0, -26.0), steel, 3.0)
+	DrawUtil.line(ci, Vector2(-20.0, -52.0), Vector2(21.0, -48.0), light, 2.0)
+
+
+## Altın omuz zırhları (göğüs üstünde, kolların önünde).
+static func _cosmetic_armor(ci: CanvasItem, flash: float) -> void:
+	var gold := _gold(Color(1.0, 0.80, 0.26), flash)
+	var light := _gold(Color(1.0, 0.93, 0.62), flash)
+	for side in [-1.0, 1.0]:
+		var px := -26.5 if side < 0.0 else 13.5
+		DrawUtil.rr(ci, Rect2(px - 1.5, -62.0, 19.5, 16.5), 7.0, INK)
+		DrawUtil.rr(ci, Rect2(px, -60.5, 16.5, 13.5), 6.0, gold)
+		DrawUtil.rr(ci, Rect2(px + 2.0, -59.0, 12.0, 4.0), 2.0, light)
+		# diken
+		DrawUtil.poly(ci, PackedVector2Array([
+			Vector2(px + 8.0 * (1.0 if side > 0.0 else 1.0), -60.0),
+			Vector2(px + 8.0, -68.0 + 1.5 * absf(side)),
+			Vector2(px + 12.0, -60.0),
+		]), gold)
+
+
+## Şampiyonluk kemeri (bel).
+static func _cosmetic_belt(ci: CanvasItem, flash: float) -> void:
+	var gold := _gold(Color(1.0, 0.80, 0.24), flash)
+	var light := _gold(Color(1.0, 0.94, 0.64), flash)
+	var dark := _gold(Color(0.10, 0.07, 0.16), flash)
+	DrawUtil.rr(ci, Rect2(-25.0, -37.0, 52.0, 13.0), 5.0, INK)
+	DrawUtil.rr(ci, Rect2(-23.0, -35.5, 48.0, 10.0), 4.0, gold)
+	DrawUtil.ellipse(ci, Vector2(1.0, -30.5), 11.0, 10.0, INK, 18)
+	DrawUtil.ellipse(ci, Vector2(1.0, -30.5), 9.0, 8.0, gold, 18)
+	DrawUtil.ellipse(ci, Vector2(1.0, -30.5), 6.0, 5.2, dark, 16)
+	DrawUtil.poly(ci, DrawUtil.star_points(Vector2(1.0, -30.5), 4.2, 1.8, 5), light)
 
 
 # ================================================================ ARKA KATMAN

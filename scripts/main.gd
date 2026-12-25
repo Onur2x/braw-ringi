@@ -21,6 +21,9 @@ var _pending: Dictionary = {"jump": false, "punch": false, "super": false}
 var _waiting_ad: bool = false
 ## Kademeli zorluk: sıradaki maçın seviyesi (0 = NORMAL). Galibiyette artar, yenilgide bir azalır.
 var difficulty_level: int = 0
+## Maç sonunda kazanılan altın / ödüllü reklamla ikiye katlandı mı?
+var _last_reward: int = 0
+var _reward_doubled: bool = false
 
 
 func _ready() -> void:
@@ -33,6 +36,10 @@ func _ready() -> void:
 	touch.jump_pressed.connect(_on_touch_jump)
 	touch.super_pressed.connect(_on_touch_super)
 	Ads.ad_closed.connect(_on_ad_closed)
+	Ads.rewarded_earned.connect(_on_rewarded_earned)
+	Ads.rewarded_closed.connect(_on_rewarded_closed)
+	Ads.rewarded_ready.connect(_on_rewarded_ready)
+	menu.double_coins_requested.connect(_on_double_coins_requested)
 	if Sound.has_method("set_crowd"):
 		Sound.set_crowd(true)
 	difficulty_level = Difficulty.load_level()
@@ -43,7 +50,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# Android geri tuşu: maçtaysa menüye dön, menüdeysek oyundan çık.
 		# Reklam açıkken geri tuşu reklamı kapatır; oyunu durdurmamalıyız.
-		if _waiting_ad:
+		if _waiting_ad or Ads.is_rewarded_showing():
 			return
 		if state != State.MENU:
 			abandon_to_menu()
@@ -78,6 +85,8 @@ func start_match(player_key: String, opponent_key: String) -> void:
 	_pending = {"jump": false, "punch": false, "super": false}
 	finish_timer = 0.0
 	_waiting_ad = false
+	_last_reward = 0
+	_reward_doubled = false
 	state = State.PLAYING
 	Sound.play("bell", 0.0, 1.0)
 	if Sound.has_method("set_crowd"):
@@ -93,7 +102,7 @@ func _on_rematch_requested(player_key: String, opponent_key: String) -> void:
 
 
 func abandon_to_menu() -> void:
-	if _waiting_ad:
+	if _waiting_ad or Ads.is_rewarded_showing():
 		return
 	state = State.MENU
 	hud.show_hud = false
@@ -112,6 +121,9 @@ func _exit_tree() -> void:
 # ---------------------------------------------------------------- giriş (klavye + dokunma)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Ödüllü reklam ekrandayken oyun girdisi alınmasın (Enter rövanşı başlatmasın).
+	if Ads.is_rewarded_showing():
+		return
 	if event is InputEventKey and event.pressed:
 		var key_event := event as InputEventKey
 		if key_event.echo:
@@ -125,7 +137,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				menu.keyboard_back()
 			return
 		if state == State.PLAYING or state == State.FINISHED:
-			if key == KEY_ESCAPE and not _waiting_ad:
+			if key == KEY_ESCAPE and not _waiting_ad and not Ads.is_rewarded_showing():
 				abandon_to_menu()
 			return
 
@@ -214,7 +226,10 @@ func _process(delta: float) -> void:
 func _open_result() -> void:
 	if engine == null or menu == null:
 		return
-	menu.show_result(player_won, engine.player.char_key, engine.opponent.char_key, difficulty_level)
+	menu.show_result(
+		player_won, engine.player.char_key, engine.opponent.char_key, difficulty_level,
+		_last_reward, _reward_doubled, Ads.is_rewarded_ready()
+	)
 	# Sonuç ekranı artık menü akışının parçası (Enter = rövanş, Esc = geri).
 	state = State.MENU
 
@@ -223,6 +238,39 @@ func _on_ad_closed(_shown: bool) -> void:
 	if state == State.FINISHED and _waiting_ad:
 		_waiting_ad = false
 		_open_result()
+
+
+## Sonuç ekranındaki "2X ALTIN İZLE" düğmesi.
+func _on_double_coins_requested() -> void:
+	if state != State.MENU or _last_reward <= 0 or _reward_doubled:
+		return
+	if Ads.show_rewarded():
+		menu.result_ad_waiting = true
+		menu.queue_redraw()
+
+
+func _on_rewarded_earned() -> void:
+	# Ödülü yalnızca bir kez ve yalnızca kazanılmış altın varsa ekle.
+	if _last_reward <= 0 or _reward_doubled:
+		return
+	Shop.add_coins(_last_reward)
+	_reward_doubled = true
+	menu.mark_reward_doubled(_last_reward)
+
+
+func _on_rewarded_ready() -> void:
+	# Reklam sonradan yüklendiyse sonuç ekranındaki "2X ALTIN" düğmesi hemen belirsin.
+	if state != State.MENU or menu == null or menu.screen != MenuScreen.Screen.RESULT:
+		return
+	if not _reward_doubled:
+		menu.result_ad_ready = true
+		menu.queue_redraw()
+
+
+func _on_rewarded_closed() -> void:
+	menu.result_ad_waiting = false
+	menu.result_ad_ready = Ads.is_rewarded_ready()
+	menu.queue_redraw()
 
 
 # ---------------------------------------------------------------- motor sinyalleri -> görsel + ses
@@ -263,6 +311,10 @@ func _on_super_activated(f: FighterState, hit: bool) -> void:
 func _on_ko(loser: FighterState, winner: FighterState) -> void:
 	arena.on_ko(winner, loser)
 	player_won = winner == engine.player
+	# Altın: galibiyette 50 + seviye x 8, yenilgide 15 (market yalnızca kozmetik).
+	_last_reward = Shop.reward_for(player_won, difficulty_level)
+	_reward_doubled = false
+	Shop.add_coins(_last_reward)
 	# Kademeli zorluk: galibiyet +1 seviye, yenilgi -1 seviye; kaydedilir.
 	difficulty_level = Difficulty.next_level(difficulty_level, player_won)
 	Difficulty.save_level(difficulty_level)

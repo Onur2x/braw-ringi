@@ -5,8 +5,10 @@ extends Control
 
 signal play_requested(player_key: String, opponent_key: String)
 signal rematch_requested(player_key: String, opponent_key: String)
+## Sonuç ekranındaki "2X ALTIN İZLE" düğmesi (Main ödüllü reklamı gösterir).
+signal double_coins_requested()
 
-enum Screen { HIDDEN, TITLE, SELECT, VS, RESULT }
+enum Screen { HIDDEN, TITLE, SELECT, VS, RESULT, SHOP }
 
 const DESIGN_W := 1280.0
 const DESIGN_H := 720.0
@@ -18,6 +20,17 @@ var opponent_key: String = "cena"
 var player_won: bool = false
 ## Sonuç ekranında gösterilen "sıradaki maç" zorluk seviyesi (0..Difficulty.MAX_LEVEL).
 var result_level: int = 0
+## Sonuç ekranı altın bilgisi (Main doldurur).
+var result_coins: int = 0
+var result_doubled: bool = false
+var result_ad_ready: bool = false
+var result_ad_waiting: bool = false
+## Market ekranı durumu
+var shop_char: String = "rhea"
+var shop_item: String = "gold"
+var shop_msg: String = ""
+## Marketten hangi ekrandan gelindi (geri tuşu sonuç ekranına dönsün diye).
+var _shop_from: int = Screen.TITLE
 var show_help: bool = false
 var time: float = 0.0
 var screen_time: float = 0.0
@@ -68,11 +81,29 @@ func show_hidden() -> void:
 	visible = false
 
 
-func show_result(won: bool, player_key: String, opp_key: String, next_level: int = -1) -> void:
+func show_shop() -> void:
+	screen = Screen.SHOP
+	screen_time = 0.0
+	shop_char = selected_key
+	if Shop.item_def(shop_item).is_empty():
+		shop_item = "gold"
+	shop_msg = ""
+	visible = true
+	queue_redraw()
+
+
+func show_result(
+	won: bool, player_key: String, opp_key: String, next_level: int = -1,
+	reward_coins: int = 0, doubled: bool = false, ad_ready: bool = false
+) -> void:
 	player_won = won
 	selected_key = player_key
 	opponent_key = opp_key
 	result_level = Difficulty.load_level() if next_level < 0 else clampi(next_level, 0, Difficulty.MAX_LEVEL)
+	result_coins = reward_coins
+	result_doubled = doubled
+	result_ad_ready = ad_ready
+	result_ad_waiting = false
 	screen = Screen.RESULT
 	screen_time = 0.0
 	visible = true
@@ -132,6 +163,8 @@ func keyboard_confirm() -> void:
 		Screen.RESULT:
 			if screen_time > 0.35:
 				_on_action("rematch", "")
+		Screen.SHOP:
+			_on_action("shop_action", "")
 
 
 ## Klavyeden Esc / geri: bir üst ekrana dön (oyun içinde Main kullanır).
@@ -143,6 +176,8 @@ func keyboard_back() -> void:
 			if show_help:
 				_on_action("help", "")
 		Screen.VS, Screen.RESULT:
+			_on_action("back", "")
+		Screen.SHOP:
 			_on_action("back", "")
 
 
@@ -190,7 +225,12 @@ func _on_action(action: String, arg: String) -> void:
 			_pick_new_opponent()
 		"back":
 			Sound.play("click", -3.0, 0.9)
-			show_title()
+			if screen == Screen.SHOP and _shop_from == Screen.RESULT:
+				screen = Screen.RESULT
+				screen_time = 0.6
+				queue_redraw()
+			else:
+				show_title()
 		"fight":
 			opponent_key = CharacterData.random_opponent(_rng, selected_key)
 			_start_vs()
@@ -203,6 +243,29 @@ func _on_action(action: String, arg: String) -> void:
 			var keep := opponent_key
 			show_select(selected_key)
 			opponent_key = keep
+		"shop":
+			Sound.play("click", -1.0, 1.05)
+			if screen != Screen.SHOP:
+				_shop_from = screen
+			show_shop()
+		"shop_char":
+			if CharacterData.ORDER.has(arg):
+				shop_char = arg
+				shop_msg = ""
+				Sound.play("click", -2.0, 1.15)
+				queue_redraw()
+		"shop_item":
+			if not Shop.item_def(arg).is_empty():
+				shop_item = arg
+				shop_msg = ""
+				Sound.play("click", -3.0, 1.2)
+				queue_redraw()
+		"shop_action":
+			_shop_action(arg)
+		"double":
+			Sound.play("click", -2.0, 1.1)
+			if result_ad_ready and not result_doubled and not result_ad_waiting:
+				double_coins_requested.emit()
 
 
 # ---------------------------------------------------------------- çizim
@@ -222,6 +285,8 @@ func _draw() -> void:
 			_draw_vs(off, view)
 		Screen.RESULT:
 			_draw_result(off, view)
+		Screen.SHOP:
+			_draw_shop(off, view)
 
 
 func _register(rect: Rect2, action: String, arg: String = "") -> void:
@@ -310,10 +375,13 @@ func _draw_title(off: Vector2, view: Vector2) -> void:
 		var start_rect := Rect2(cx - 180.0, off.y + 486.0, 360.0, 92.0)
 		_draw_button(start_rect, "BAŞLA!", "start", "", true, f_disp, 54)
 		_register(start_rect, "start")
-		# NASIL OYNANIR
-		var help_rect := Rect2(cx - 150.0, off.y + 600.0, 300.0, 50.0)
-		_draw_button(help_rect, "NASIL OYNANIR?", "help", "", false, f_ui, 22)
+		# NASIL OYNANIR + MARKET
+		var help_rect := Rect2(cx - 256.0, off.y + 600.0, 244.0, 50.0)
+		_draw_button(help_rect, "NASIL OYNANIR?", "help", "", false, f_ui, 20)
 		_register(help_rect, "help")
+		var shop_rect := Rect2(cx + 12.0, off.y + 600.0, 244.0, 50.0)
+		_draw_button(shop_rect, "MARKET  •  KOZMETİK", "shop", "", false, f_ui, 19)
+		_register(shop_rect, "shop")
 	else:
 		# Yardım paneli
 		var panel := Rect2(cx - 430.0, off.y + 478.0, 860.0, 214.0)
@@ -335,6 +403,9 @@ func _draw_title(off: Vector2, view: Vector2) -> void:
 		var close_rect := Rect2(cx + 300.0, off.y + 490.0, 116.0, 38.0)
 		_draw_button(close_rect, "KAPAT", "help", "", false, f_ui, 18)
 		_register(close_rect, "help")
+
+	# Altın bakiyesi (sağ üst)
+	_draw_coin_badge(off)
 
 	# Alt bilgi
 	DrawUtil.text_c(self, f_ui, cx, off.y + DESIGN_H - 16.0, "Tek raunt  •  %d can  •  Dört yumruk = SÜPER  •  Zorluk her galibiyette artar" % EqualStats.MAX_HP, 13, Color(0.75, 0.7, 0.9, 0.65))
@@ -387,6 +458,7 @@ func _draw_select(off: Vector2, view: Vector2) -> void:
 	DrawUtil.text_arcade(self, f_disp, cx, off.y + 64.0, "GÜREŞÇİNİ SEÇ", 58, Color(1.0, 0.88, 0.4), Color(0.06, 0.04, 0.12), 14, 5.0)
 	DrawUtil.text(self, f_ui, Vector2(off.x + 40.0, off.y + 54.0), "← GERİ", 20, Color(0.85, 0.8, 1.0, 0.9), Color(0.05, 0.03, 0.1, 0.9), 5)
 	_register(Rect2(off.x + 26.0, off.y + 20.0, 124.0, 46.0), "back")
+	_draw_coin_badge(off)
 
 	# 6 kart
 	for i in CharacterData.ORDER.size():
@@ -417,7 +489,7 @@ func _draw_select(off: Vector2, view: Vector2) -> void:
 		DrawUtil.ellipse(self, Vector2(rr.position.x + rr.size.x * 0.5, rr.position.y + 128.0), 70.0, 62.0, Color(accent.r, accent.g, accent.b, 0.22), 26)
 		# güreşçi
 		var sc := 1.6 if not selected else 1.68
-		FighterArt.draw_fighter(self, key, Vector2(rr.position.x + rr.size.x * 0.5 - 4.0, rr.position.y + 214.0 + (bob * -0.4)), 1, sc, {"time": time})
+		FighterArt.draw_fighter(self, key, Vector2(rr.position.x + rr.size.x * 0.5 - 4.0, rr.position.y + 214.0 + (bob * -0.4)), 1, sc, {"time": time, "cosmetic": Shop.equipped_id(key)})
 		# alt bilgi şeridi
 		DrawUtil.rr(self, Rect2(rr.position.x + 8.0, rr.end.y - 64.0, rr.size.x - 16.0, 56.0), 14.0, Color(0.04, 0.03, 0.09, 0.86))
 		DrawUtil.text_c(self, f_disp, rr.position.x + rr.size.x * 0.5, rr.end.y - 34.0, str(data["short"]), 27, Color(1.0, 0.97, 0.9), Color(0.05, 0.03, 0.1, 0.9), 7)
@@ -446,7 +518,7 @@ func _draw_select(off: Vector2, view: Vector2) -> void:
 	var spot := Vector2(panel.position.x + 168.0, panel.end.y - 26.0)
 	DrawUtil.ellipse(self, Vector2(spot.x, spot.y + 6.0), 120.0, 22.0, Color(sel_accent.r, sel_accent.g, sel_accent.b, 0.22), 28)
 	DrawUtil.ellipse_outline(self, Vector2(spot.x, spot.y + 6.0), 120.0, 22.0, Color(sel_accent.r, sel_accent.g, sel_accent.b, 0.8), 3.0, 28)
-	FighterArt.draw_fighter(self, selected_key, spot, 1, 2.5, {"time": time})
+	FighterArt.draw_fighter(self, selected_key, spot, 1, 2.5, {"time": time, "cosmetic": Shop.equipped_id(selected_key)})
 	# Dikey ayırıcı
 	DrawUtil.line(self, Vector2(panel.position.x + 318.0, panel.position.y + 26.0), Vector2(panel.position.x + 318.0, panel.end.y - 26.0), Color(0.62, 0.5, 0.9, 0.25), 2.0)
 
@@ -540,7 +612,7 @@ func _draw_vs(off: Vector2, view: Vector2) -> void:
 	DrawUtil.ellipse_outline(self, Vector2(off.x + 250.0, floor), 190.0, 30.0, Color(p_acc.r, p_acc.g, p_acc.b, 0.85), 4.0, 30)
 	DrawUtil.ellipse(self, Vector2(off.x + DESIGN_W - 250.0, floor), 190.0, 30.0, Color(o_acc.r, o_acc.g, o_acc.b, 0.28), 30)
 	DrawUtil.ellipse_outline(self, Vector2(off.x + DESIGN_W - 250.0, floor), 190.0, 30.0, Color(o_acc.r, o_acc.g, o_acc.b, 0.85), 4.0, 30)
-	FighterArt.draw_fighter(self, selected_key, Vector2(left_x, floor), 1, 2.9, {"time": time, "walk": 0.0})
+	FighterArt.draw_fighter(self, selected_key, Vector2(left_x, floor), 1, 2.9, {"time": time, "walk": 0.0, "cosmetic": Shop.equipped_id(selected_key)})
 	FighterArt.draw_fighter(self, opponent_key, Vector2(right_x, floor), -1, 2.9, {"time": time})
 
 	# Kenar bilgileri
@@ -603,6 +675,13 @@ func _draw_result(off: Vector2, view: Vector2) -> void:
 	# Karartma
 	draw_rect(Rect2(0.0, 0.0, view.x, view.y), Color(0.03, 0.02, 0.07, 0.78 * fade))
 
+	# Üst bar: MARKET (solda) + altın bakiyesi (sağda)
+	if t > 0.2:
+		var r_shop := Rect2(off.x + 32.0, off.y + 28.0, 168.0, 46.0)
+		_draw_button(r_shop, "MARKET", "shop", "", false, f_ui, 20)
+		_register(r_shop, "shop")
+	_draw_coin_badge(off)
+
 	var win_key := selected_key if player_won else opponent_key
 	var win_data := CharacterData.get_char(win_key)
 	var win_acc: Color = win_data["accent"]
@@ -635,8 +714,12 @@ func _draw_result(off: Vector2, view: Vector2) -> void:
 	# Kazanan güreşçi
 	DrawUtil.ellipse(self, Vector2(cx, off.y + 482.0), 150.0, 24.0, Color(0.0, 0.0, 0.0, 0.35 * fade), 28)
 	DrawUtil.ellipse_outline(self, Vector2(cx, off.y + 482.0), 146.0, 23.0, Color(win_acc.r, win_acc.g, win_acc.b, 0.85 * fade), 4.0, 28)
-	FighterArt.draw_fighter(self, win_key, Vector2(cx, off.y + 478.0), 1, 2.9, {"time": time, "super_active": player_won, "walk": 0.0})
+	FighterArt.draw_fighter(self, win_key, Vector2(cx, off.y + 478.0), 1, 2.9, {"time": time, "super_active": player_won, "walk": 0.0, "cosmetic": Shop.equipped_id(win_key) if player_won else ""})
 	DrawUtil.text_c(self, f_disp, cx, off.y + 528.0, str(win_data["super"]), 44, Color(win_acc2.r, win_acc2.g, win_acc2.b).lightened(0.35), Color(0.05, 0.03, 0.1, 0.95), 10)
+
+	# Altın ödülü kartı + ödüllü reklam düğmesi (kazananın sağında)
+	if t > 0.35 and result_coins > 0:
+		_draw_result_coins(off, cx, f_disp, f_ui)
 
 	# Düğmeler (kısa bir gecikmeyle belirir)
 	if t > 0.35:
@@ -646,3 +729,259 @@ func _draw_result(off: Vector2, view: Vector2) -> void:
 		var r_reshape := Rect2(cx + 30.0, off.y + 588.0, 300.0, 86.0)
 		_draw_button(r_reshape, "KARAKTER SEÇ", "reshape", "", false, f_ui, 25)
 		_register(r_reshape, "reshape")
+
+
+# ---------------------------------------------------------------- MARKET / ALTIN
+
+## Sağ üstteki altın bakiyesi rozeti. Tıklanabilir değildir.
+func _draw_coin_badge(off: Vector2) -> void:
+	var f_disp := DrawUtil.font_display()
+	var f_ui := DrawUtil.font_ui()
+	var r := Rect2(off.x + 1044.0, off.y + 22.0, 200.0, 44.0)
+	DrawUtil.rr(self, Rect2(r.position + Vector2(0.0, 4.0), r.size), 22.0, Color(0.0, 0.0, 0.0, 0.3))
+	DrawUtil.rr(self, r, 22.0, Color(0.07, 0.05, 0.14, 0.92))
+	DrawUtil.rr_outline(self, r, 22.0, Color(1.0, 0.82, 0.3, 0.85), 2.2)
+	_coin_icon(Vector2(r.position.x + 26.0, r.position.y + 22.0), 14.0)
+	DrawUtil.text(self, f_ui, Vector2(r.position.x + 48.0, r.position.y + 28.0), "ALTIN", 11, Color(1.0, 0.86, 0.5, 0.85))
+	var amount := str(Shop.coins)
+	var tw := DrawUtil.text_width(f_disp, amount, 26)
+	DrawUtil.text(self, f_disp, Vector2(r.position.x + r.size.x - 16.0 - tw, r.position.y + 33.0), amount, 26, Color(1.0, 0.9, 0.45), Color(0.05, 0.03, 0.1, 0.9), 4)
+
+
+## Altın sikke ikonu (yıldızlı).
+func _coin_icon(center: Vector2, radius: float) -> void:
+	DrawUtil.ellipse(self, center, radius, radius, Color(0.45, 0.28, 0.06), 22)
+	DrawUtil.ellipse(self, center, radius * 0.84, radius * 0.84, Color(1.0, 0.80, 0.26), 22)
+	DrawUtil.ellipse(self, center, radius * 0.62, radius * 0.62, Color(1.0, 0.90, 0.52), 20)
+	DrawUtil.poly(self, DrawUtil.star_points(center, radius * 0.5, radius * 0.22, 5), Color(0.72, 0.45, 0.1))
+
+
+func _draw_shop(off: Vector2, view: Vector2) -> void:
+	_draw_bg(off, view, 0.5)
+	var f_disp := DrawUtil.font_display()
+	var f_ui := DrawUtil.font_ui()
+	var cx := off.x + DESIGN_W * 0.5
+
+	# Üst bar
+	DrawUtil.text(self, f_ui, Vector2(off.x + 36.0, off.y + 54.0), "← GERİ", 20, Color(0.85, 0.8, 1.0, 0.9), Color(0.05, 0.03, 0.1, 0.9), 5)
+	_register(Rect2(off.x + 22.0, off.y + 18.0, 128.0, 48.0), "back")
+	DrawUtil.text_arcade(self, f_disp, cx, off.y + 58.0, "MARKET", 46, Color(1.0, 0.86, 0.36), Color(0.06, 0.04, 0.12), 12, 4.0)
+	DrawUtil.text_c(self, f_ui, cx, off.y + 88.0, "YALNIZCA KOZMETİK  •  GÜÇ SATILMAZ  •  TÜM GÜREŞÇİLER EŞİT!", 14, Color(1.0, 0.9, 0.7, 0.9), Color(0.05, 0.03, 0.1, 0.9), 4)
+	_draw_coin_badge(off)
+
+	# Karakter sekmeleri
+	var tab_y := off.y + 100.0
+	var tab_x0 := off.x + 40.0
+	var tab_w := 193.3
+	var tab_gap := 8.0
+	for i in CharacterData.ORDER.size():
+		var ck: String = CharacterData.ORDER[i]
+		var r := Rect2(tab_x0 + float(i) * (tab_w + tab_gap), tab_y, tab_w, 38.0)
+		var on := ck == shop_char
+		var hov := _is_hover(r)
+		var acc: Color = CharacterData.accent(ck)
+		DrawUtil.rr(self, r, 12.0, Color(0.16, 0.12, 0.32, 0.95) if not on else acc.darkened(0.35))
+		if hov and not on:
+			DrawUtil.rr(self, r, 12.0, Color(0.24, 0.19, 0.44, 0.98))
+		DrawUtil.rr_outline(self, r, 12.0, Color(1.0, 0.84, 0.32, 0.95) if on else Color(0.7, 0.6, 0.95, 0.45), 2.6 if on else 1.5)
+		var label := str(CharacterData.get_char(ck)["short"])
+		var fsize := 17
+		if DrawUtil.text_width(f_disp, label, fsize) > tab_w - 16.0:
+			fsize = 13
+		DrawUtil.text_cv(self, f_disp, r.position.x + tab_w * 0.5, r.position.y + 20.0, label, fsize, Color(1.0, 0.94, 0.72) if on else Color(0.88, 0.84, 1.0))
+		# kuşanılmış kozmetik işareti
+		if Shop.equipped_id(ck) != "":
+			DrawUtil.ellipse(self, Vector2(r.position.x + tab_w - 13.0, r.position.y + 10.0), 4.5, 4.5, Color(1.0, 0.82, 0.28), 12)
+		_register(r, "shop_char", ck)
+
+	var panel_y := off.y + 152.0
+	var panel_h := 500.0
+	# Sol panel: güreşçi önizlemesi
+	var left_r := Rect2(off.x + 40.0, panel_y, 380.0, panel_h)
+	DrawUtil.panel(self, left_r, 22.0, Color(0.07, 0.05, 0.15, 0.95), Color(0.72, 0.6, 0.98, 0.55), 2.0)
+	var cdata := CharacterData.get_char(shop_char)
+	var cname := str(cdata["name"]).to_upper()
+	var cname_size := 32
+	if DrawUtil.text_width(f_disp, cname, cname_size) > 336.0:
+		cname_size = 23
+	DrawUtil.text(self, f_ui, Vector2(left_r.position.x + 24.0, panel_y + 26.0), "GÜREŞÇİ", 12, Color(0.8, 0.74, 1.0, 0.8))
+	DrawUtil.text(self, f_disp, Vector2(left_r.position.x + 24.0, panel_y + 58.0), cname, cname_size, Color(1.0, 0.92, 0.7), Color(0.05, 0.03, 0.1, 0.9), 5)
+	var eq_id := Shop.equipped_id(shop_char)
+	var eq_label := "GÖRÜNÜM:  VARSAYILAN"
+	if eq_id != "":
+		eq_label = "GÖRÜNÜM:  " + str(Shop.item_def(eq_id)["name"])
+	var chip := Rect2(left_r.position.x + 20.0, panel_y + 72.0, 340.0, 40.0)
+	DrawUtil.rr(self, chip, 12.0, Color(0.12, 0.09, 0.24, 0.95))
+	DrawUtil.rr_outline(self, chip, 12.0, Color(1.0, 0.82, 0.3, 0.65 if eq_id == "" else 0.95), 2.0)
+	DrawUtil.text_cv(self, f_ui, chip.position.x + 170.0, chip.position.y + 21.0, eq_label, 14, Color(1.0, 0.9, 0.62) if eq_id == "" else Color(1.0, 0.95, 0.78))
+	# sahne
+	var acc: Color = cdata["accent"]
+	DrawUtil.ellipse(self, Vector2(left_r.position.x + 190.0, panel_y + 300.0), 150.0, 138.0, Color(acc.r, acc.g, acc.b, 0.16), 32)
+	DrawUtil.ellipse(self, Vector2(left_r.position.x + 190.0, panel_y + 470.0), 118.0, 20.0, Color(0.0, 0.0, 0.0, 0.35), 26)
+	DrawUtil.ellipse_outline(self, Vector2(left_r.position.x + 190.0, panel_y + 470.0), 114.0, 19.0, Color(acc.r, acc.g, acc.b, 0.8), 3.0, 26)
+	FighterArt.draw_fighter(self, shop_char, Vector2(left_r.position.x + 190.0, panel_y + 468.0), 1, 2.6, {"time": time, "walk": 0.0, "cosmetic": eq_id})
+	DrawUtil.text_c(self, f_ui, left_r.position.x + 190.0, panel_y + 492.0, "Sadece görünüm — güç ve istatistik değişmez.", 12, Color(0.82, 0.78, 0.95, 0.8))
+
+	# Sağ panel: ürün kartları + detay
+	var right_r := Rect2(off.x + 436.0, panel_y, 804.0, panel_h)
+	DrawUtil.panel(self, right_r, 22.0, Color(0.07, 0.05, 0.15, 0.95), Color(0.72, 0.6, 0.98, 0.55), 2.0)
+	var inner_x := off.x + 450.0
+	var card_y := panel_y + 38.0
+	var card_w := 185.0
+	var card_gap := 12.0
+	var card_h := 236.0
+	for i in Shop.ITEMS.size():
+		var it: Dictionary = Shop.ITEMS[i]
+		var id := str(it["id"])
+		var card := Rect2(inner_x + float(i) * (card_w + card_gap), card_y, card_w, card_h)
+		var sel := id == shop_item
+		var hov := _is_hover(card)
+		var owned := Shop.is_owned(shop_char, id)
+		var equipped := Shop.is_equipped(shop_char, id)
+		DrawUtil.rr(self, Rect2(card.position + Vector2(0.0, 5.0), card.size), 16.0, Color(0.0, 0.0, 0.0, 0.3))
+		var cbg := Color(0.12, 0.09, 0.24, 0.96)
+		if sel:
+			cbg = Color(0.2, 0.15, 0.34, 0.98)
+		elif hov:
+			cbg = Color(0.17, 0.13, 0.31, 0.98)
+		DrawUtil.rr(self, card, 16.0, cbg)
+		if equipped:
+			DrawUtil.ellipse(self, Vector2(card.position.x + card_w * 0.5, card.position.y + 96.0), 72.0, 62.0, Color(1.0, 0.82, 0.3, 0.2), 24)
+		else:
+			DrawUtil.ellipse(self, Vector2(card.position.x + card_w * 0.5, card.position.y + 96.0), 72.0, 62.0, Color(0.65, 0.45, 1.0, 0.14), 24)
+		DrawUtil.rr_outline(self, card, 16.0, Color(1.0, 0.84, 0.32) if sel else Color(0.7, 0.6, 0.95, 0.4 if not hov else 0.7), 3.2 if sel else 1.6)
+		# Önizleme: kozmetiği seçili güreşçide göster
+		FighterArt.draw_fighter(self, shop_char, Vector2(card.position.x + card_w * 0.5, card.position.y + 148.0), 1, 1.12, {"time": time, "walk": 0.0, "cosmetic": id})
+		var iname := str(it["name"])
+		var nsize := 15
+		if DrawUtil.text_width(f_disp, iname, nsize) > card_w - 16.0:
+			nsize = 12
+		DrawUtil.text_c(self, f_disp, card.position.x + card_w * 0.5, card.position.y + 180.0, iname, nsize, Color(1.0, 0.9, 0.62) if sel else Color(1.0, 0.94, 0.82), Color(0.05, 0.03, 0.1, 0.9), 4)
+		DrawUtil.text_c(self, f_ui, card.position.x + card_w * 0.5, card.position.y + 198.0, str(it["kind"]).to_upper(), 11, Color(0.78, 0.74, 0.95, 0.85))
+		var status := "%d ALTIN" % int(it["price"])
+		var scol := Color(1.0, 0.86, 0.4)
+		if equipped:
+			status = "KUŞANDI"
+			scol = Color(0.5, 1.0, 0.62)
+		elif owned:
+			status = "SAHİPSİN"
+			scol = Color(0.65, 0.92, 1.0)
+		elif Shop.coins < int(it["price"]):
+			scol = Color(1.0, 0.62, 0.55)
+		DrawUtil.text_c(self, f_ui, card.position.x + card_w * 0.5, card.position.y + 220.0, status, 14, scol, Color(0.05, 0.03, 0.1, 0.9), 4)
+		_register(card, "shop_item", id)
+
+	# Seçili ürün detayı
+	var item := Shop.item_def(shop_item)
+	if item.is_empty():
+		item = Shop.ITEMS[0]
+	var item_id := str(item["id"])
+	var i_owned := Shop.is_owned(shop_char, item_id)
+	var i_equipped := Shop.is_equipped(shop_char, item_id)
+	DrawUtil.text(self, f_disp, Vector2(inner_x, panel_y + 310.0), str(item["name"]), 30, Color(1.0, 0.9, 0.58), Color(0.05, 0.03, 0.1, 0.9), 6)
+	var st_text := "HENÜZ ALINMADI"
+	var st_col := Color(1.0, 0.72, 0.5)
+	if i_equipped:
+		st_text = "KUŞANILDI"
+		st_col = Color(0.55, 1.0, 0.65)
+	elif i_owned:
+		st_text = "SAHİPSİN"
+		st_col = Color(0.65, 0.92, 1.0)
+	DrawUtil.text(self, f_ui, Vector2(inner_x, panel_y + 336.0), "%s  •  %s  •  Güç etkisi: YOK" % [str(item["kind"]).to_upper(), st_text], 15, st_col, Color(0.05, 0.03, 0.1, 0.9), 4)
+	DrawUtil.text(self, f_ui, Vector2(inner_x, panel_y + 360.0), str(item["desc"]), 15, Color(0.9, 0.87, 1.0))
+
+	# Aksiyon düğmeleri
+	var act_rect := Rect2(inner_x, panel_y + 376.0, 410.0, 62.0)
+	if i_equipped:
+		_draw_button(act_rect, "ÇIKAR", "shop_action", "", false, f_disp, 32)
+	elif i_owned:
+		_draw_button(act_rect, "KUŞAN", "shop_action", "", true, f_disp, 34)
+	else:
+		var price := int(item["price"])
+		var can := Shop.can_buy(shop_char, item_id)
+		_draw_button(act_rect, "SATIN AL  •  %d ALTIN" % price, "shop_action", "", can, f_ui, 24)
+	_register(act_rect, "shop_action")
+	var reset_rect := Rect2(inner_x + 422.0, panel_y + 376.0, 200.0, 62.0)
+	_draw_button(reset_rect, "VARSAYILAN", "shop_action", "default", false, f_ui, 20)
+	_register(reset_rect, "shop_action", "default")
+
+	# Mesaj + alt bilgi
+	if shop_msg != "":
+		var mcol := Color(1.0, 0.55, 0.5) if shop_msg.begins_with("YETERSİZ") else Color(0.6, 1.0, 0.7)
+		DrawUtil.text_c(self, f_ui, right_r.position.x + 402.0, panel_y + 466.0, shop_msg, 17, mcol, Color(0.05, 0.03, 0.1, 0.95), 5)
+	DrawUtil.text_c(self, f_ui, right_r.position.x + 402.0, panel_y + 490.0, "Altın: galibiyet 50 + zorluk × 8  •  yenilgi 15  •  kozmetikler güç vermez", 12, Color(0.8, 0.76, 0.95, 0.75))
+
+
+## Market aksiyonu: satın al / kuşan / çıkar / varsayılana dön. (mode "default" = varsayılan görünüm)
+func _shop_action(mode: String = "") -> void:
+	if mode == "default":
+		Shop.equip(shop_char, "default")
+		shop_msg = "Varsayılan görünüm seçildi."
+		Sound.play("click", -2.0, 1.1)
+		queue_redraw()
+		return
+	var id := shop_item
+	var item := Shop.item_def(id)
+	if item.is_empty():
+		return
+	var nm := str(item["name"])
+	if Shop.is_owned(shop_char, id):
+		if Shop.is_equipped(shop_char, id):
+			Shop.equip(shop_char, "default")
+			shop_msg = "%s çıkarıldı." % nm
+			Sound.play("click", -3.0, 0.95)
+		else:
+			Shop.equip(shop_char, id)
+			shop_msg = "%s kuşanıldı!" % nm
+			Sound.play("click", -2.0, 1.1)
+	else:
+		if Shop.buy(shop_char, id):
+			shop_msg = "%s satın alındı ve kuşanıldı!" % nm
+			Sound.play("click", -1.0, 1.15)
+		else:
+			shop_msg = "YETERSİZ ALTIN! %d altın gerekiyor (elinde %d)." % [int(item["price"]), Shop.coins]
+			Sound.play("click", -6.0, 0.7)
+	queue_redraw()
+
+
+## Main, ödüllü reklam ödülü verildiğinde çağırır: sonuç ekranı 2x durumuna geçer.
+func mark_reward_doubled(_reward: int = 0) -> void:
+	result_doubled = true
+	result_ad_waiting = false
+	queue_redraw()
+
+
+## Sonuç ekranındaki altın kartı + "REKLAM İZLE • 2X ALTIN" düğmesi.
+func _draw_result_coins(off: Vector2, cx: float, f_disp: Font, f_ui: Font) -> void:
+	var card := Rect2(cx + 210.0, off.y + 372.0, 330.0, 104.0)
+	DrawUtil.rr(self, Rect2(card.position + Vector2(0.0, 5.0), card.size), 18.0, Color(0.0, 0.0, 0.0, 0.35))
+	DrawUtil.rr(self, card, 18.0, Color(0.08, 0.06, 0.16, 0.95))
+	DrawUtil.rr_outline(self, card, 18.0, Color(1.0, 0.82, 0.3, 0.9), 2.6)
+	_coin_icon(Vector2(card.position.x + 40.0, card.position.y + 52.0), 26.0)
+	var tx := card.position.x + 78.0
+	DrawUtil.text(self, f_ui, Vector2(tx, card.position.y + 28.0), "MAÇ ÖDÜLÜ", 12, Color(0.85, 0.78, 1.0, 0.85))
+	var shown := result_coins * 2 if result_doubled else result_coins
+	DrawUtil.text(self, f_disp, Vector2(tx, card.position.y + 64.0), "+%d ALTIN" % shown, 30, Color(1.0, 0.88, 0.4), Color(0.05, 0.03, 0.1, 0.95), 5)
+	var sub := "TOPLAM: %d ALTIN" % Shop.coins
+	if result_doubled:
+		sub = "2X ALINDI  •  TOPLAM: %d ALTIN" % Shop.coins
+	var sub_size := 13
+	if DrawUtil.text_width(f_ui, sub, sub_size) > card.size.x - 90.0:
+		sub_size = 11
+	DrawUtil.text(self, f_ui, Vector2(tx, card.position.y + 88.0), sub, sub_size, Color(0.55, 1.0, 0.68) if result_doubled else Color(0.82, 0.78, 0.95, 0.9))
+	# Ödüllü reklam düğmesi
+	var ad_rect := Rect2(cx + 210.0, off.y + 486.0, 330.0, 62.0)
+	if result_doubled:
+		DrawUtil.rr(self, ad_rect, 20.0, Color(0.12, 0.3, 0.2, 0.9))
+		DrawUtil.rr_outline(self, ad_rect, 20.0, Color(0.5, 1.0, 0.62, 0.85), 2.4)
+		DrawUtil.text_cv(self, f_ui, ad_rect.position.x + 165.0, ad_rect.position.y + 32.0, "2X ALTIN ALINDI", 20, Color(0.7, 1.0, 0.8))
+	elif result_ad_waiting:
+		DrawUtil.rr(self, ad_rect, 20.0, Color(0.14, 0.11, 0.27, 0.92))
+		DrawUtil.rr_outline(self, ad_rect, 20.0, Color(0.75, 0.62, 1.0, 0.6), 2.2)
+		DrawUtil.text_cv(self, f_ui, ad_rect.position.x + 165.0, ad_rect.position.y + 32.0, "REKLAM AÇILIYOR...", 20, Color(1.0, 0.94, 0.82, 0.9))
+	elif result_ad_ready:
+		_draw_button(ad_rect, "REKLAM İZLE  •  2X ALTIN", "double", "", true, f_ui, 21)
+		_register(ad_rect, "double")
+	elif Ads.is_enabled():
+		# Reklam desteklenen cihazda (Android) henüz yüklenmediyse bilgi ver.
+		DrawUtil.text_c(self, f_ui, ad_rect.position.x + 165.0, ad_rect.position.y + 32.0, "2X ALTIN İÇİN REKLAM YÜKLENİYOR...", 12, Color(0.8, 0.76, 0.95, 0.6))
