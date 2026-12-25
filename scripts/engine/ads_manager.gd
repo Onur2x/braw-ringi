@@ -55,11 +55,15 @@ var _rewarded_listener = null
 # Teşhis: ekranda gösterilen kısa durum metinleri (kullanıcı "reklam çıkmadı" derse sebebi görülsün).
 const ST_START := "BAŞLATILIYOR"
 const ST_CONSENT := "ONAY BEKLENİYOR"
+const ST_SDK := "SDK BAŞLATILIYOR"
 const ST_LOADING := "YÜKLENİYOR"
 const ST_READY := "HAZIR"
+const INIT_RETRIES := 3
+const INIT_TIMEOUT := 8.0
 var _start_error: String = ""
 var _interstitial_status: String = ST_START
 var _rewarded_status: String = ST_START
+var _init_attempt: int = 0
 
 
 func _ready() -> void:
@@ -154,10 +158,43 @@ func _err_text(err) -> String:
 
 # ---------------------------------------------------------------- açılış: UMP onayı -> MobileAds -> ön yükleme
 
+## Addon sınıflarındaki statik `_plugin` referansları, script autoload yüklenirken
+## (native singleton'lar henüz kayıtlı değilken) null olarak önbelleğe alınabiliyor.
+## Bu yüzden her kullanımdan önce boş olanları gerçek singleton ile bağlarız.
+func _refresh_addon_plugins() -> void:
+	if Engine.has_singleton("PoingGodotAdMob") and MobileAds._plugin == null:
+		MobileAds._plugin = Engine.get_singleton("PoingGodotAdMob")
+		print("[Ads] MobileAds eklentisi bağlandı")
+	if Engine.has_singleton("PoingGodotAdMobUserMessagingPlatform"):
+		if UserMessagingPlatform._plugin == null:
+			UserMessagingPlatform._plugin = Engine.get_singleton("PoingGodotAdMobUserMessagingPlatform")
+		if ConsentForm._plugin == null:
+			ConsentForm._plugin = Engine.get_singleton("PoingGodotAdMobUserMessagingPlatform")
+	if Engine.has_singleton("PoingGodotAdMobConsentInformation") and ConsentInformation._plugin == null:
+		ConsentInformation._plugin = Engine.get_singleton("PoingGodotAdMobConsentInformation")
+	if Engine.has_singleton("PoingGodotAdMobInterstitialAd"):
+		if InterstitialAdLoader._plugin == null:
+			InterstitialAdLoader._plugin = Engine.get_singleton("PoingGodotAdMobInterstitialAd")
+		if InterstitialAd._plugin == null:
+			InterstitialAd._plugin = Engine.get_singleton("PoingGodotAdMobInterstitialAd")
+	if Engine.has_singleton("PoingGodotAdMobRewardedAd"):
+		if RewardedAdLoader._plugin == null:
+			RewardedAdLoader._plugin = Engine.get_singleton("PoingGodotAdMobRewardedAd")
+		if RewardedAd._plugin == null:
+			RewardedAd._plugin = Engine.get_singleton("PoingGodotAdMobRewardedAd")
+
+
 func _boot() -> void:
+	print("[Ads] _boot başladı")
+	_refresh_addon_plugins()
 	# 1) AB (GDPR) kullanıcıları için rıza bilgisi (UMP). Hata olsa bile devam et.
 	_interstitial_status = ST_CONSENT
 	_rewarded_status = ST_CONSENT
+	if ConsentInformation._plugin == null:
+		# UMP eklentisi yoksa rıza adımını atla, doğrudan başlat.
+		push_warning("[Ads] UMP eklentisi bulunamadı, rıza adımı atlanıyor")
+		_on_consent_done()
+		return
 	var request = ConsentRequestParameters.new()
 	if CONSENT_DEBUG_EEA:
 		var debug_settings = ConsentDebugSettings.new()
@@ -165,8 +202,12 @@ func _boot() -> void:
 		request.consent_debug_settings = debug_settings
 	UserMessagingPlatform.consent_information.update(
 		request,
-		func() -> void: _on_consent_updated(),
-		func(_err) -> void: _on_consent_done()
+		func() -> void:
+			print("[Ads] UMP rıza bilgisi güncellendi")
+			_on_consent_updated(),
+		func(err) -> void:
+			print("[Ads] UMP rıza güncellemesi başarısız: " + str(err))
+			_on_consent_done()
 	)
 
 
@@ -191,18 +232,52 @@ func _on_consent_done() -> void:
 		return
 	_consent_done = true
 	# 2) AdMob'u başlat.
-	_interstitial_status = ST_START
-	_rewarded_status = ST_START
+	_refresh_addon_plugins()
+	_interstitial_status = ST_SDK
+	_rewarded_status = ST_SDK
+	if MobileAds._plugin == null:
+		_interstitial_status = "HATA: EKLENTİ YOK"
+		_rewarded_status = "HATA: EKLENTİ YOK"
+		push_warning("[Ads] MobileAds eklentisi bağlanamadı")
+		return
 	var config = RequestConfiguration.new()
 	config.test_device_ids = []
 	MobileAds.set_request_configuration(config)
+	_start_sdk_init()
+
+
+## MobileAds.initialize çağrısı + 8 saniyelik zaman aşımı (en fazla 3 deneme).
+func _start_sdk_init() -> void:
+	_init_attempt += 1
+	_refresh_addon_plugins()
 	var listener = OnInitializationCompleteListener.new()
-	listener.on_initialization_complete = func(_status) -> void:
-		_initialized = true
-		print("[Ads] MobileAds başlatıldı")
-		_load_interstitial()
-		_load_rewarded()
+	listener.on_initialization_complete = func(_status) -> void: _on_sdk_initialized()
 	MobileAds.initialize(listener)
+	print("[Ads] MobileAds başlatma çağrıldı (deneme %d/%d)" % [_init_attempt, INIT_RETRIES])
+	get_tree().create_timer(INIT_TIMEOUT, true).timeout.connect(_on_init_timeout.bind(_init_attempt))
+
+
+func _on_sdk_initialized() -> void:
+	if _initialized:
+		return
+	_initialized = true
+	_interstitial_status = ST_START
+	_rewarded_status = ST_START
+	print("[Ads] MobileAds başlatıldı")
+	_load_interstitial()
+	_load_rewarded()
+
+
+func _on_init_timeout(attempt: int) -> void:
+	if _initialized or attempt != _init_attempt:
+		return
+	if _init_attempt < INIT_RETRIES:
+		print("[Ads] MobileAds başlatma zaman aşımı, yeniden deneniyor (%d)" % (_init_attempt + 1))
+		_start_sdk_init()
+		return
+	_interstitial_status = "HATA: SDK AÇILMADI"
+	_rewarded_status = "HATA: SDK AÇILMADI"
+	push_warning("[Ads] MobileAds başlatılamadı (3 deneme zaman aşımı)")
 
 
 # ---------------------------------------------------------------- ön yükleme / gösterme
