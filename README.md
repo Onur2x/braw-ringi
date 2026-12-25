@@ -21,8 +21,24 @@ Tek raunt, tek tur. Rakibin canı 0 olunca **K.O.** ve maç biter.
 | Menü / Geri | Ekrandaki düğmeler | `Enter`/`Boşluk` = onay, `Esc` = geri | — |
 
 - Süper barı **4 isabetli yumrukla** dolar (25 × 4 = 100). Süper ıska geçerse bar sıfırlanır.
-- Rakip AI: mesafe 105 px'ten fazlaysa oyuncuya yürür, ara sıra zıplar, menzildeyken bekleme süresi uygunsa yumruk atar. (Süper kullanmaz — oyuncuya karşı adil.)
+- Rakip AI: oyuncuyla **aynı kuralları ve aynı hasarı** kullanır — mesafe 105 px'ten fazlaysa oyuncuya yürür, ara sıra zıplar (bazen havada ÇARP'a dönüşür), menzildeyken bekleme süresi uygunsa yumruk atar, barı dolunca süperini kullanır.
 - Maç sonunda **"KAZANDIN!" / "KAYBETTİN!"** ekranı: **RÖVANŞ!** aynı eşleşmeyi anında yeniden başlatır, **KARAKTER SEÇ** seçim ekranına döner.
+
+### Kademeli zorluk (`scripts/data/difficulty.gd`)
+
+Oyun kolay başlamaz ama adil bir yerden başlar ve **her galibiyette rakip biraz daha zorlaşır**; her yenilgide bir kademe yumuşar. İlerleme cihazda (`user://brawl_ring.cfg`) saklanır.
+
+| Seviye | Ad | Rakibin davranışı |
+|---|---|---|
+| 1 (0) | **NORMAL** | İlk maç. Menzile girince ~0.4–0.6 sn düşünür, yumruklar arası ~0.4–0.8 sn bekler; ara sıra zıplar |
+| 2–3 | **ORTA** | Tepki ve bekleme süreleri kısalır |
+| 4–6 | **ZOR** | Daha sık yumruk, daha sık zıplama ve havada ÇARP |
+| 7–9 | **ÇOK ZOR** | Hızlı tepki, kısa nefes payı, süperini daha çabuk kullanır |
+| 10–13 | **EFSANE** | En sıkı tempo (~0.1–0.25 sn tepki) |
+
+- Eşit güç korunur: zorluk yalnızca AI'nin **zamanlamasını** değiştirir; hasar (11/16/28), can (100), hız, menzil ve cooldown her seviyede aynıdır.
+- En yüksek seviye 13'tür (`MAX_LEVEL = 12`); ilk seviyelerde artış yavaş, sona doğru belirgindir.
+- Üstteki HUD rozetinde (`RAUNT 1 • ZOR`, `RAUNT 1 • EFSANE`) ve sonuç ekranında (`SIRADAKİ ZORLUK: ...`) görünür. Başlık ekranı da sıradaki zorluğu yazar.
 
 ## Eşit İstatistikler (`scripts/data/equal_stats.gd`)
 
@@ -59,6 +75,22 @@ Görseller harici sprite değil, Godot `_draw` vektör katmanlarıyla (`scripts/
 
 Sesler (`Sound` autoload, `scripts/engine/sound_manager.gd`) çalışma anında sentezlenir (dosya yok): zil, yumruk, çarpma, zıplama, ıslık, süper, K.O., tezahürat, tıklama.
 
+## Reklamlar (AdMob)
+
+Geçiş (interstitial) reklamı yalnızca **Android'de** çalışır; PC'de oyun tamamen reklamsızdır.
+
+- Eklenti: [Poing Studios Godot AdMob Plugin](https://github.com/poingstudios/godot-admob-plugin) v5.1.0 (`addons/admob`, MIT) + Google Mobile Ads SDK.
+- Yöneten kod: `scripts/engine/ads_manager.gd` (`Ads` autoload). Açılışta AB için UMP rıza formu (gerekliyse) → `MobileAds.initialize()` → reklamı önceden yükler.
+- Gösterim: **ilk maç reklamsız**, sonra her 2. maçın sonunda (KO animasyonu bittikten, sonuç ekranı açılmadan önce) reklam gösterilir; kapanınca sonuç ekranı açılır. Reklam hazır değilse (internet yok vb.) atlanır, oyun beklemez. Reklam sırasında ses kısılır.
+- Şu an **Google'ın test reklamları** açık (`USE_TEST_ADS = true`) — gelir getirmez, güvenlidir.
+
+### Gerçek reklamları açmak (yayın öncesi zorunlu)
+
+1. [AdMob](https://admob.google.com) hesabında uygulamayı ekleyin (Android, `com.onur.brawlringi`).
+2. **App ID**'yi `project.godot` → `[admob]` → `general/android/app_id = "ca-app-pub-XXXX~YYYY"` satırına yazın (şu an yoksa varsayılan test App ID'si kullanılır).
+3. Geçiş reklamı birim ID'sini `scripts/engine/ads_manager.gd` içindeki `INTERSTITIAL_ANDROID_PROD` sabitine yazın ve `USE_TEST_ADS = false` yapın.
+4. Gradle build gerekir (`export_presets.cfg` → Use Gradle Build zaten açık); APK'yı yeniden derleyin.
+
 ## Proje Yapısı
 
 ```
@@ -67,10 +99,12 @@ scenes/Main.tscn         Arena + UI (Hud, Touch, Menu) katmanları
 scripts/
   main.gd                Akış durum makinesi: MENÜ → MAÇ → SONUÇ, klavye + dokunma girişi
   data/equal_stats.gd    Tüm denge sabitleri (eşit güç)
+  data/difficulty.gd     Kademeli rakip zorluğu: 13 seviye, davranış eğrisi, kayıt
   data/character_data.gd 6 karakter: isim, süper, bio, renkler
   model/fighter_state.gd Güreşçi durumu (x, y, hız, can, süper, cooldown, stun...)
   engine/game_engine.gd  Tüm mekanik: hareket, zıplama/çarpma, yumruk, süper, AI, KO, sinyaller
   engine/sound_manager.gd Sound autoload: sentez PCM sesler + SoundPool tarzı eşzamanlı çalma
+  engine/ads_manager.gd  Ads autoload: AdMob geçiş reklamı + UMP rıza (sadece Android)
   ui/draw_util.gd        Yuvarlak kutu, çizgi, gölgeli metin yardımcıları
   ui/fighter_art.gd      Vektör güreşçi çizimi (6 görünüm, pozlar, hasar ifadeleri)
   ui/arena_view.gd       Arena, seyirci, ring, güreşçiler, efektler, SUPER banner, K.O. damgası
@@ -79,7 +113,8 @@ scripts/
   ui/menu.gd             Başlık, nasıl oynanır, karakter seçimi, VS, sonuç
 assets/fonts/            Bangers + Russo One (OFL lisanslı)
 assets/icon_*.png        Uygulama ikonları (icon.svg'den üretilir)
-tests/test_engine.gd     Headless motor testleri (151 kontrol)
+addons/admob/            Poing Studios AdMob eklentisi (MIT) + Android kütüphaneleri
+tests/test_engine.gd     Headless motor testleri (170 kontrol)
 tests/shot.gd            Gerçek sahneden ekran görüntüsü aracı → tests/shots/
 tests/make_icons.gd      icon.svg → PNG ikon üretici
 tools/export_android.bat Android APK derleme betiği
@@ -127,7 +162,9 @@ tools\export_android.bat
 ### Yayın öncesi yapılacaklar (yol haritası)
 
 - [ ] Gerçek cihaz/emülatörde dokunmatik kontrol, çoklu dokunuş ve performans testi
-- [ ] Release AAB: kendi keystore'unuz, `version/code` artışı, mağaza görselleri, gizlilik politikası
+- [ ] AdMob gerçek App ID + geçiş birim ID'si girip `USE_TEST_ADS = false` yapma (bkz. "Reklamlar")
+- [ ] Gizlilik politikası URL'si (reklam olduğu için Google Play zorunlu tutar), Play **Data Safety** formu, içerik derecelendirme, reklam beyanı
+- [ ] Release AAB: kendi upload keystore'unuz (Play App Signing), `version/code` artışı, mağaza görselleri
 - [ ] Karakter adlarını/lakaplarını kurgusal isimlerle değiştirme (marka riski)
 - [ ] İsteğe bağlı: müzik, birden fazla arena, 2 oyunculu mod, Türkçe dışı dil
 

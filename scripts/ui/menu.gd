@@ -16,6 +16,8 @@ var screen: Screen = Screen.HIDDEN
 var selected_key: String = "rhea"
 var opponent_key: String = "cena"
 var player_won: bool = false
+## Sonuç ekranında gösterilen "sıradaki maç" zorluk seviyesi (0..Difficulty.MAX_LEVEL).
+var result_level: int = 0
 var show_help: bool = false
 var time: float = 0.0
 var screen_time: float = 0.0
@@ -66,10 +68,11 @@ func show_hidden() -> void:
 	visible = false
 
 
-func show_result(won: bool, player_key: String, opp_key: String) -> void:
+func show_result(won: bool, player_key: String, opp_key: String, next_level: int = -1) -> void:
 	player_won = won
 	selected_key = player_key
 	opponent_key = opp_key
+	result_level = Difficulty.load_level() if next_level < 0 else clampi(next_level, 0, Difficulty.MAX_LEVEL)
 	screen = Screen.RESULT
 	screen_time = 0.0
 	visible = true
@@ -298,6 +301,9 @@ func _draw_title(off: Vector2, view: Vector2) -> void:
 	DrawUtil.rr(self, Rect2(cx - 300.0, off.y + 410.0, 600.0, 40.0), 20.0, Color(0.05, 0.035, 0.11, 0.85))
 	DrawUtil.rr_outline(self, Rect2(cx - 300.0, off.y + 410.0, 600.0, 40.0), 20.0, Color(1.0, 0.82, 0.3, 0.6), 2.0)
 	DrawUtil.text_cv(self, f_ui, cx, off.y + 430.0, "2D ARENA GÜREŞİ  ★  TÜM GÜREŞÇİLER EŞİT GÜÇTE!", 17, Color(1.0, 0.93, 0.72))
+	# Sıradaki maçın zorluk seviyesi (ilerleme kayıtlıdır)
+	var cur_lv := Difficulty.load_level()
+	DrawUtil.text_c(self, f_ui, cx, off.y + 470.0, "SIRADAKİ ZORLUK:  " + difficulty_tag(cur_lv), 14, Color(1.0, 0.8, 0.5), Color(0.05, 0.03, 0.1, 0.9), 5)
 
 	if not show_help:
 		# BAŞLA
@@ -331,7 +337,7 @@ func _draw_title(off: Vector2, view: Vector2) -> void:
 		_register(close_rect, "help")
 
 	# Alt bilgi
-	DrawUtil.text_c(self, f_ui, cx, off.y + DESIGN_H - 16.0, "Godot 4.8  •  Tek raunt  •  %d can  •  Dört yumruk = SÜPER" % EqualStats.MAX_HP, 13, Color(0.75, 0.7, 0.9, 0.65))
+	DrawUtil.text_c(self, f_ui, cx, off.y + DESIGN_H - 16.0, "Tek raunt  •  %d can  •  Dört yumruk = SÜPER  •  Zorluk her galibiyette artar" % EqualStats.MAX_HP, 13, Color(0.75, 0.7, 0.9, 0.65))
 
 
 # ---------------------------------------------------------------- buton çizimi
@@ -582,6 +588,11 @@ func _draw_vs(off: Vector2, view: Vector2) -> void:
 
 # ---------------------------------------------------------------- SONUÇ EKRANI
 
+## "ORTA  (SEVİYE 2/13)" biçiminde zorluk etiketi.
+func difficulty_tag(level: int) -> String:
+	return "%s  (SEVİYE %d/%d)" % [Difficulty.label(level), clampi(level, 0, Difficulty.MAX_LEVEL) + 1, Difficulty.MAX_LEVEL + 1]
+
+
 func _draw_result(off: Vector2, view: Vector2) -> void:
 	var t := screen_time
 	var fade := clampf(t / 0.35, 0.0, 1.0)
@@ -616,6 +627,10 @@ func _draw_result(off: Vector2, view: Vector2) -> void:
 	DrawUtil.text_arcade(self, f_disp, cx, off.y + 150.0, title, int(120.0 * pop), Color(title_fill.r, title_fill.g, title_fill.b, fade), Color(title_outline.r, title_outline.g, title_outline.b, fade), 24, 8.0)
 	var sub := "NAKAVT!  %s KAZANDI" % str(win_data["name"]).to_upper() if player_won else "NAKAVT!  %s KAZANDI" % str(win_data["name"]).to_upper()
 	DrawUtil.text_c(self, f_ui, cx, off.y + 192.0, sub, 24, Color(1.0, 0.93, 0.78, fade), Color(0.05, 0.03, 0.1, 0.95 * fade), 7)
+	# Sıradaki maçın zorluğu: galibiyette artar, yenilgide bir kademe yumuşar.
+	var diff_text := "SIRADAKİ ZORLUK:  " + difficulty_tag(result_level)
+	var diff_col := Color(1.0, 0.82, 0.35) if player_won else Color(0.82, 0.85, 1.0)
+	DrawUtil.text_c(self, f_ui, cx, off.y + 232.0, diff_text, 17, Color(diff_col.r, diff_col.g, diff_col.b, fade), Color(0.05, 0.03, 0.1, 0.95 * fade), 6)
 
 	# Kazanan güreşçi
 	DrawUtil.ellipse(self, Vector2(cx, off.y + 482.0), 150.0, 24.0, Color(0.0, 0.0, 0.0, 0.35 * fade), 28)

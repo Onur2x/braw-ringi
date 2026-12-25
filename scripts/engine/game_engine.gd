@@ -25,10 +25,15 @@ var _ai_slam_countdown: int = -1
 var _ai_pause: int = 0          # AI'nin sonraki saldirisina kalan tick
 var _ai_in_range: bool = false  # AI gecen tick menzil icinde miydi
 
+## Kademeli zorluk: seviye 0 = NORMAL (ilk mac), MAX_LEVEL = EFSANE.
+## Yalnizca AI davranis parametrelerini degistirir (hasar/can/hiz esit kalir).
+var difficulty_level: int = 0
+var _ai_profile: Dictionary = {}
+
 
 # ---------------------------------------------------------------- kurulum
 
-func setup(player_key: String, opponent_key: String, rng_seed: int = 0) -> void:
+func setup(player_key: String, opponent_key: String, rng_seed: int = 0, difficulty: int = 0) -> void:
 	if rng_seed != 0:
 		rng.seed = rng_seed
 	else:
@@ -37,7 +42,9 @@ func setup(player_key: String, opponent_key: String, rng_seed: int = 0) -> void:
 	opponent = FighterState.new(opponent_key, false, 850.0, EqualStats.FLOOR_Y, -1)
 	active = true
 	tick_count = 0
-	_ai_jump_timer = rng.randi_range(70, 140)
+	difficulty_level = clampi(difficulty, 0, Difficulty.MAX_LEVEL)
+	_ai_profile = Difficulty.profile(difficulty_level)
+	_ai_jump_timer = rng.randi_range(maxi(30, int(_ai_profile["jump_min"]) / 2), maxi(45, int(_ai_profile["jump_max"]) / 2))
 	_ai_slam_countdown = -1
 	_ai_pause = 0
 	_ai_in_range = false
@@ -120,7 +127,7 @@ func _apply_ai() -> void:
 		_ai_in_range = false
 	elif not _ai_in_range:
 		_ai_in_range = true
-		_ai_pause = maxi(_ai_pause, rng.randi_range(EqualStats.AI_ATTACK_DELAY_MIN, EqualStats.AI_ATTACK_DELAY_MAX))
+		_ai_pause = maxi(_ai_pause, rng.randi_range(int(_ai_profile["attack_delay_min"]), int(_ai_profile["attack_delay_max"])))
 
 	# Yürürken ve dururken rakibe dönük kal.
 	if ai.attack_timer <= 0:
@@ -132,8 +139,8 @@ func _apply_ai() -> void:
 		_ai_slam_countdown = -1
 	if ai.is_grounded and ai.attack_timer <= 0 and ai.stun_timer <= 0 \
 			and _ai_jump_timer <= 0 and dist <= EqualStats.AI_MAX_DISTANCE_FOR_JUMP:
-		_ai_jump_timer = rng.randi_range(EqualStats.AI_JUMP_MIN_TICKS, EqualStats.AI_JUMP_MAX_TICKS)
-		var will_slam := rng.randf() < EqualStats.AI_SLAM_CHANCE
+		_ai_jump_timer = rng.randi_range(int(_ai_profile["jump_min"]), int(_ai_profile["jump_max"]))
+		var will_slam := rng.randf() < float(_ai_profile["slam_chance"])
 		if _try_jump(ai) and will_slam:
 			_ai_slam_countdown = rng.randi_range(EqualStats.AI_SLAM_DELAY_MIN, EqualStats.AI_SLAM_DELAY_MAX)
 	elif not ai.is_grounded and _ai_slam_countdown > 0:
@@ -160,10 +167,10 @@ func _apply_ai() -> void:
 			and _ai_pause <= 0 and _in_strike_range(ai, target):
 		if ai.super_ready():
 			_try_super(ai, target)
-			_ai_pause = rng.randi_range(EqualStats.AI_SUPER_PAUSE_MIN, EqualStats.AI_SUPER_PAUSE_MAX)
+			_ai_pause = rng.randi_range(int(_ai_profile["super_pause_min"]), int(_ai_profile["super_pause_max"]))
 		else:
 			_try_punch(ai, target)
-			_ai_pause = rng.randi_range(EqualStats.AI_ATTACK_PAUSE_MIN, EqualStats.AI_ATTACK_PAUSE_MAX)
+			_ai_pause = rng.randi_range(int(_ai_profile["attack_pause_min"]), int(_ai_profile["attack_pause_max"]))
 	if not active:
 		player.move_dir = 0
 		opponent.move_dir = 0

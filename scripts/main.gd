@@ -17,6 +17,10 @@ var state: State = State.MENU
 var finish_timer: float = 0.0
 var player_won: bool = false
 var _pending: Dictionary = {"jump": false, "punch": false, "super": false}
+## Geçiş reklamı ekrandayken true: KO animasyonu bitti ama sonuç ekranı reklam kapanınca açılacak.
+var _waiting_ad: bool = false
+## Kademeli zorluk: sıradaki maçın seviyesi (0 = NORMAL). Galibiyette artar, yenilgide bir azalır.
+var difficulty_level: int = 0
 
 
 func _ready() -> void:
@@ -28,14 +32,19 @@ func _ready() -> void:
 	touch.punch_pressed.connect(_on_touch_punch)
 	touch.jump_pressed.connect(_on_touch_jump)
 	touch.super_pressed.connect(_on_touch_super)
+	Ads.ad_closed.connect(_on_ad_closed)
 	if Sound.has_method("set_crowd"):
 		Sound.set_crowd(true)
+	difficulty_level = Difficulty.load_level()
 	menu.show_title()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# Android geri tuşu: maçtaysa menüye dön, menüdeysek oyundan çık.
+		# Reklam açıkken geri tuşu reklamı kapatır; oyunu durdurmamalıyız.
+		if _waiting_ad:
+			return
 		if state != State.MENU:
 			abandon_to_menu()
 		else:
@@ -46,7 +55,7 @@ func _notification(what: int) -> void:
 
 func _new_engine(player_key: String, opponent_key: String) -> GameEngine:
 	var e := GameEngine.new()
-	e.setup(player_key, opponent_key, 0)
+	e.setup(player_key, opponent_key, 0, difficulty_level)
 	e.jumped.connect(_on_jumped)
 	e.slam_started.connect(_on_slam_started)
 	e.slammed.connect(_on_slammed)
@@ -68,6 +77,7 @@ func start_match(player_key: String, opponent_key: String) -> void:
 	menu.show_hidden()
 	_pending = {"jump": false, "punch": false, "super": false}
 	finish_timer = 0.0
+	_waiting_ad = false
 	state = State.PLAYING
 	Sound.play("bell", 0.0, 1.0)
 	if Sound.has_method("set_crowd"):
@@ -83,6 +93,8 @@ func _on_rematch_requested(player_key: String, opponent_key: String) -> void:
 
 
 func abandon_to_menu() -> void:
+	if _waiting_ad:
+		return
 	state = State.MENU
 	hud.show_hud = false
 	touch.set_enabled(false)
@@ -113,7 +125,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				menu.keyboard_back()
 			return
 		if state == State.PLAYING or state == State.FINISHED:
-			if key == KEY_ESCAPE:
+			if key == KEY_ESCAPE and not _waiting_ad:
 				abandon_to_menu()
 			return
 
@@ -185,14 +197,32 @@ func _process(delta: float) -> void:
 		touch.update(delta)
 		if state == State.FINISHED:
 			finish_timer += delta
-			if finish_timer >= RESULT_DELAY and menu.screen == MenuScreen.Screen.HIDDEN:
+			if finish_timer >= RESULT_DELAY and not _waiting_ad and engine != null and menu.screen == MenuScreen.Screen.HIDDEN:
 				hud.show_hud = false
 				touch.set_enabled(false)
-				menu.show_result(player_won, engine.player.char_key, engine.opponent.char_key)
-				# Sonuç ekranı artık menü akışının parçası (Enter = rövanş, Esc = geri).
-				state = State.MENU
+				# Geçiş reklamı (varsa): sonuç ekranı reklam kapanınca açılır.
+				# PC'de / reklam hazır değilse Ads.show_after_match() false döner, akış eskisi gibi anındadır.
+				_waiting_ad = true
+				if not Ads.show_after_match():
+					_waiting_ad = false
+					_open_result()
 	if state == State.MENU:
 		menu.update(delta)
+
+
+## KO sonrası sonuç ekranını açar (reklam gösterildiyse kapanınca çağrılır).
+func _open_result() -> void:
+	if engine == null or menu == null:
+		return
+	menu.show_result(player_won, engine.player.char_key, engine.opponent.char_key, difficulty_level)
+	# Sonuç ekranı artık menü akışının parçası (Enter = rövanş, Esc = geri).
+	state = State.MENU
+
+
+func _on_ad_closed(_shown: bool) -> void:
+	if state == State.FINISHED and _waiting_ad:
+		_waiting_ad = false
+		_open_result()
 
 
 # ---------------------------------------------------------------- motor sinyalleri -> görsel + ses
@@ -233,6 +263,9 @@ func _on_super_activated(f: FighterState, hit: bool) -> void:
 func _on_ko(loser: FighterState, winner: FighterState) -> void:
 	arena.on_ko(winner, loser)
 	player_won = winner == engine.player
+	# Kademeli zorluk: galibiyet +1 seviye, yenilgi -1 seviye; kaydedilir.
+	difficulty_level = Difficulty.next_level(difficulty_level, player_won)
+	Difficulty.save_level(difficulty_level)
 	state = State.FINISHED
 	finish_timer = 0.0
 	touch.set_enabled(false)

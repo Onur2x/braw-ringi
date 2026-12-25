@@ -173,10 +173,18 @@ func _draw_center(off: Vector2) -> void:
 	var cx := off.x + DESIGN_W * 0.5
 	var top := off.y + 18.0
 
-	# RAUNT rozeti
-	DrawUtil.rr(self, Rect2(cx - 76.0, top - 4.0, 152.0, 26.0), 13.0, Color(0.05, 0.04, 0.11, 0.92))
-	DrawUtil.rr_outline(self, Rect2(cx - 76.0, top - 4.0, 152.0, 26.0), 13.0, Color(1.0, 0.82, 0.3, 0.9), 2.0)
-	DrawUtil.text_cv(self, f_ui, cx, top + 9.0, "RAUNT 1  •  TEK TUR", 13, Color(1.0, 0.9, 0.65))
+	# RAUNT + zorluk rozeti ("RAUNT 1  •  NORMAL" … "RAUNT 1  •  EFSANE")
+	var lv: int = engine.difficulty_level
+	var badge_text := "RAUNT 1  •  " + Difficulty.label(lv)
+	var badge_w := maxf(152.0, DrawUtil.text_width(f_ui, badge_text, 13) + 34.0)
+	DrawUtil.rr(self, Rect2(cx - badge_w * 0.5, top - 4.0, badge_w, 26.0), 13.0, Color(0.05, 0.04, 0.11, 0.92))
+	DrawUtil.rr_outline(self, Rect2(cx - badge_w * 0.5, top - 4.0, badge_w, 26.0), 13.0, Color(1.0, 0.82, 0.3, 0.9), 2.0)
+	var badge_col := Color(1.0, 0.9, 0.65)
+	if lv >= 9:
+		badge_col = Color(1.0, 0.55, 0.45)
+	elif lv >= 3:
+		badge_col = Color(1.0, 0.76, 0.42)
+	DrawUtil.text_cv(self, f_ui, cx, top + 9.0, badge_text, 13, badge_col)
 
 	# VS madalyonu
 	var cy := top + 72.0

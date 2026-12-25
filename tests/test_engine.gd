@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_test_ai_super_and_jumps()
 	_test_separation_and_bounds()
 	_test_no_per_character_stats()
+	_test_difficulty_ramp()
 	print("")
 	if _failed == 0:
 		print("SONUC: TUM MOTOR TESTLERI GECTI (%d kontrol)" % _passed)
@@ -596,3 +597,54 @@ func _test_no_per_character_stats() -> void:
 		if o != outcomes[0]:
 			same = false
 	check(same, "Aynı senaryoda 6 karakter de aynı hasarı/itelemeyi üretir")
+
+
+func _test_difficulty_ramp() -> void:
+	print("[16] Kademeli zorluk: ilk seviye NORMAL, galibiyette artar, eşitlik korunur")
+	var p0 := Difficulty.profile(0)
+	var p_hi := Difficulty.profile(Difficulty.MAX_LEVEL)
+	check_eq(Difficulty.label(0), "NORMAL", "İlk maç seviyesi NORMAL")
+	check_eq(Difficulty.label(Difficulty.MAX_LEVEL), "EFSANE", "En yüksek seviye EFSANE")
+	check(int(p_hi["attack_delay_max"]) < int(p0["attack_delay_max"]), "Yüksek seviyede AI daha hızlı tepki verir")
+	check(int(p_hi["attack_pause_max"]) < int(p0["attack_pause_max"]), "Yüksek seviyede AI daha sık yumruklar")
+	check(int(p_hi["jump_max"]) < int(p0["jump_max"]), "Yüksek seviyede AI daha sık zıplar")
+	check(float(p_hi["slam_chance"]) > float(p0["slam_chance"]), "Yüksek seviyede AI havada ÇARP'ı daha sık seçer")
+	check(Difficulty.profile(-5) == p0 and Difficulty.profile(999) == p_hi, "Seviye sınırları 0..MAX_LEVEL arasında kırpılır")
+	var monotonic := true
+	var prev := p0
+	for lv in range(1, Difficulty.MAX_LEVEL + 1):
+		var cur := Difficulty.profile(lv)
+		for k in ["attack_delay_min", "attack_delay_max", "attack_pause_min", "attack_pause_max", "super_pause_min", "super_pause_max", "jump_min", "jump_max"]:
+			if int(cur[k]) > int(prev[k]):
+				monotonic = false
+		if float(cur["slam_chance"]) < float(prev["slam_chance"]) - 0.0001:
+			monotonic = false
+		prev = cur
+	check(monotonic, "Her seviyede rakip bir öncekinden daha zor (tekdüze artış, 13 kademe)")
+	check_eq(Difficulty.next_level(0, true), 1, "Galibiyet seviyeyi +1 artırır")
+	check_eq(Difficulty.next_level(0, false), 0, "Yenilgi 0'ın altına düşmez")
+	check_eq(Difficulty.next_level(3, false), 2, "Yenilgi seviyeyi -1 azaltır")
+	check_eq(Difficulty.next_level(Difficulty.MAX_LEVEL, true), Difficulty.MAX_LEVEL, "MAX_LEVEL üstüne çıkmaz")
+	# Eşit güç: en zor seviyede bile hasar/can/hız değişmez, yalnızca AI davranışı hızlanır.
+	var hi := GameEngine.new()
+	hi.setup("rhea", "cena", 61, Difficulty.MAX_LEVEL)
+	check_eq(hi.difficulty_level, Difficulty.MAX_LEVEL, "Motor zorluk seviyesini alır")
+	place(hi, 500.0, 560.0)
+	hi.opponent.attack_cooldown = 0
+	hi._ai_pause = 0
+	hi._ai_in_range = true
+	hi._ai_jump_timer = 1000000
+	hi.step({})
+	check_eq(hi.player.hp, 89, "En zor seviyede bile AI yumruğu 11 hasar (eşit güç)")
+	# Aynı tohum/senaryo: NORMAL AI ilk vuruşu EFSANE'den daha geç yapar.
+	var first := []
+	for lv in [0, Difficulty.MAX_LEVEL]:
+		var e := GameEngine.new()
+		e.setup("rhea", "cena", 5, lv)
+		var hit := -1
+		for i in 240:
+			e.step({})
+			if hit == -1 and e.player.hp < 100:
+				hit = i + 1
+		first.append(hit)
+	check(first[0] > 0 and first[1] > 0 and first[0] > first[1], "NORMAL AI ilk vuruşu EFSANE'den daha geç yapar (NORMAL %d tick, EFSANE %d tick)" % [first[0], first[1]])
