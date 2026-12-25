@@ -52,6 +52,14 @@ var _rewarded_showing: bool = false
 var _rewarded_earned: bool = false
 var _rewarded_load_callback = null
 var _rewarded_listener = null
+# Teşhis: ekranda gösterilen kısa durum metinleri (kullanıcı "reklam çıkmadı" derse sebebi görülsün).
+const ST_START := "BAŞLATILIYOR"
+const ST_CONSENT := "ONAY BEKLENİYOR"
+const ST_LOADING := "YÜKLENİYOR"
+const ST_READY := "HAZIR"
+var _start_error: String = ""
+var _interstitial_status: String = ST_START
+var _rewarded_status: String = ST_START
 
 
 func _ready() -> void:
@@ -59,11 +67,23 @@ func _ready() -> void:
 	# Android dışında hiçbir şey yapma (PC/PC export'ta reklam yok, sessiz no-op).
 	if OS.get_name() != "Android":
 		return
-	if not Engine.has_singleton("PoingGodotAdMob"):
-		push_warning("[Ads] AdMob eklentisi bulunamadı (Gradle build ile export edilmeli). Reklamlar kapalı.")
+	_enable_when_ready()
+
+
+## Android eklentisi bazen ilk karede henüz kayıtlı olmayabilir; 5 saniyeye kadar bekleriz.
+func _enable_when_ready(attempt: int = 0) -> void:
+	if _enabled:
 		return
-	_enabled = true
-	_boot.call_deferred()
+	if Engine.has_singleton("PoingGodotAdMob"):
+		_enabled = true
+		print("[Ads] AdMob eklentisi bulundu")
+		_boot.call_deferred()
+		return
+	if attempt < 20:
+		get_tree().create_timer(0.25, true).timeout.connect(_enable_when_ready.bind(attempt + 1))
+		return
+	_start_error = "EKLENTİ YOK"
+	push_warning("[Ads] AdMob eklentisi bulunamadı (Gradle build ile export edilmeli). Reklamlar kapalı.")
 
 
 ## Reklamlar bu cihazda etkin mi? (Android + eklenti yüklü)
@@ -99,10 +119,45 @@ func is_rewarded_ready() -> bool:
 	return _enabled and _rewarded_ad != null and not _rewarded_loading and not _rewarded_showing
 
 
+## Geçiş reklamı durumu (kısa, ekranda gösterilebilir).
+func interstitial_status() -> String:
+	return _interstitial_status
+
+
+## Ödüllü reklam durumu (kısa, ekranda gösterilebilir).
+func rewarded_status() -> String:
+	return _rewarded_status
+
+
+## Başlık ekranında gösterilecek tek satırlık teşhis. Her şey hazırsa / PC'de boş döner.
+func title_status() -> String:
+	if OS.get_name() != "Android":
+		return ""
+	if not _enabled:
+		return "REKLAM: %s" % (_start_error if _start_error != "" else ST_START)
+	if _interstitial_status == ST_READY and _rewarded_status == ST_READY:
+		return ""
+	return "GEÇİŞ: %s   •   2X: %s" % [_interstitial_status, _rewarded_status]
+
+
+## LoadAdError -> "HATA 3: REKLAM DOLMADI (NO FILL)" gibi kısa metin.
+func _err_text(err) -> String:
+	var code := -1
+	var msg := ""
+	if err != null:
+		code = int(err.code)
+		msg = str(err.message)
+	var names := {0: "İÇ HATA", 1: "GEÇERSİZ İSTEK", 2: "AĞ HATASI", 3: "REKLAM DOLMADI (NO FILL)"}
+	var label: String = names.get(code, "BİLİNMEYEN HATA")
+	return "HATA %d: %s" % [code, label]
+
+
 # ---------------------------------------------------------------- açılış: UMP onayı -> MobileAds -> ön yükleme
 
 func _boot() -> void:
 	# 1) AB (GDPR) kullanıcıları için rıza bilgisi (UMP). Hata olsa bile devam et.
+	_interstitial_status = ST_CONSENT
+	_rewarded_status = ST_CONSENT
 	var request = ConsentRequestParameters.new()
 	if CONSENT_DEBUG_EEA:
 		var debug_settings = ConsentDebugSettings.new()
@@ -136,12 +191,15 @@ func _on_consent_done() -> void:
 		return
 	_consent_done = true
 	# 2) AdMob'u başlat.
+	_interstitial_status = ST_START
+	_rewarded_status = ST_START
 	var config = RequestConfiguration.new()
 	config.test_device_ids = []
 	MobileAds.set_request_configuration(config)
 	var listener = OnInitializationCompleteListener.new()
 	listener.on_initialization_complete = func(_status) -> void:
 		_initialized = true
+		print("[Ads] MobileAds başlatıldı")
 		_load_interstitial()
 		_load_rewarded()
 	MobileAds.initialize(listener)
@@ -153,6 +211,7 @@ func _load_interstitial() -> void:
 	if not _enabled or _loading or _showing or _ad != null or not _initialized:
 		return
 	_loading = true
+	_interstitial_status = ST_LOADING
 	var cb = InterstitialAdLoadCallback.new()
 	cb.on_ad_loaded = func(ad) -> void: _on_ad_loaded(ad)
 	cb.on_ad_failed_to_load = func(err) -> void: _on_ad_failed_to_load(err)
@@ -167,6 +226,8 @@ func _on_ad_loaded(ad) -> void:
 		ad.destroy()
 		return
 	_ad = ad
+	_interstitial_status = ST_READY
+	print("[Ads] Geçiş reklamı yüklendi")
 	var content = FullScreenContentCallback.new()
 	content.on_ad_showed_full_screen_content = func() -> void:
 		pass
@@ -184,7 +245,8 @@ func _on_ad_loaded(ad) -> void:
 
 func _on_ad_failed_to_load(err) -> void:
 	_loading = false
-	push_warning("[Ads] Reklam yüklenemedi: " + str(err.message))
+	_interstitial_status = _err_text(err)
+	push_warning("[Ads] Geçiş reklamı yüklenemedi: " + _interstitial_status + " " + str(err.message))
 	# Kısa bir süre sonra yeniden dene (oyun akışını etkilemez).
 	get_tree().create_timer(20.0, true).timeout.connect(_load_interstitial)
 
@@ -236,6 +298,7 @@ func _load_rewarded() -> void:
 	if not _enabled or _rewarded_loading or _rewarded_showing or _rewarded_ad != null or not _initialized:
 		return
 	_rewarded_loading = true
+	_rewarded_status = ST_LOADING
 	var cb = RewardedAdLoadCallback.new()
 	cb.on_ad_loaded = func(ad) -> void: _on_rewarded_loaded(ad)
 	cb.on_ad_failed_to_load = func(err) -> void: _on_rewarded_failed_to_load(err)
@@ -249,6 +312,8 @@ func _on_rewarded_loaded(ad) -> void:
 		ad.destroy()
 		return
 	_rewarded_ad = ad
+	_rewarded_status = ST_READY
+	print("[Ads] Ödüllü reklam yüklendi")
 	var content = FullScreenContentCallback.new()
 	content.on_ad_showed_full_screen_content = func() -> void:
 		pass
@@ -267,7 +332,8 @@ func _on_rewarded_loaded(ad) -> void:
 
 func _on_rewarded_failed_to_load(err) -> void:
 	_rewarded_loading = false
-	push_warning("[Ads] Ödüllü reklam yüklenemedi: " + str(err.message))
+	_rewarded_status = _err_text(err)
+	push_warning("[Ads] Ödüllü reklam yüklenemedi: " + _rewarded_status + " " + str(err.message))
 	get_tree().create_timer(25.0, true).timeout.connect(_load_rewarded)
 
 

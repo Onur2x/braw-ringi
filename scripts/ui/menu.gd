@@ -746,6 +746,12 @@ func _draw_coin_badge(off: Vector2) -> void:
 	var amount := str(Shop.coins)
 	var tw := DrawUtil.text_width(f_disp, amount, 26)
 	DrawUtil.text(self, f_disp, Vector2(r.position.x + r.size.x - 16.0 - tw, r.position.y + 33.0), amount, 26, Color(1.0, 0.9, 0.45), Color(0.05, 0.03, 0.1, 0.9), 4)
+	# Reklam teşhisi: sorun varsa veya reklamlar hazır değilse rozetin altında küçük yazı.
+	var st := Ads.title_status()
+	if st != "":
+		var scol := Color(1.0, 0.6, 0.55, 0.95) if st.find("HATA") >= 0 else Color(0.82, 0.78, 0.95, 0.85)
+		var sw := DrawUtil.text_width(f_ui, st, 11)
+		DrawUtil.text(self, f_ui, Vector2(r.position.x + r.size.x - sw, r.position.y + r.size.y + 18.0), st, 11, scol, Color(0.05, 0.03, 0.1, 0.9), 3)
 
 
 ## Altın sikke ikonu (yıldızlı).
@@ -983,5 +989,11 @@ func _draw_result_coins(off: Vector2, cx: float, f_disp: Font, f_ui: Font) -> vo
 		_draw_button(ad_rect, "REKLAM İZLE  •  2X ALTIN", "double", "", true, f_ui, 21)
 		_register(ad_rect, "double")
 	elif Ads.is_enabled():
-		# Reklam desteklenen cihazda (Android) henüz yüklenmediyse bilgi ver.
-		DrawUtil.text_c(self, f_ui, ad_rect.position.x + 165.0, ad_rect.position.y + 32.0, "2X ALTIN İÇİN REKLAM YÜKLENİYOR...", 12, Color(0.8, 0.76, 0.95, 0.6))
+		# Reklam desteklenen cihazda (Android) hazır değilse sebebiyle birlikte bilgi ver.
+		var rs := Ads.rewarded_status()
+		var txt := "2X ALTIN İÇİN REKLAM: " + rs
+		var tcol := Color(1.0, 0.6, 0.55, 0.9) if rs.begins_with("HATA") else Color(0.8, 0.76, 0.95, 0.65)
+		var tsize := 12
+		if DrawUtil.text_width(f_ui, txt, tsize) > ad_rect.size.x - 12.0:
+			tsize = 10
+		DrawUtil.text_c(self, f_ui, ad_rect.position.x + 165.0, ad_rect.position.y + 32.0, txt, tsize, tcol)

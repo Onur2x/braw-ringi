@@ -94,6 +94,7 @@ Reklamlar yalnızca **Android'de** çalışır; PC'de oyun tamamen reklamsızdı
 - **Geçiş reklamı:** İlk maç reklamsız, sonra her 2. maçın sonunda (KO animasyonu bittikten, sonuç ekranı açılmadan önce) gösterilir; kapanınca sonuç ekranı açılır. Reklam hazır değilse (internet yok vb.) atlanır, oyun beklemez.
 - **Ödüllü reklam:** Sonuç ekranındaki "2X ALTIN" düğmesiyle isteğe bağlı izlenir; ödül callback'i gelmeden altın verilmez, reklam kapanınca yenisi önceden yüklenir.
 - Reklam sırasında oyun sesi/tezahüratı kısılır; geri tuşu ve Esc reklam açıkken oyunu kapatmaz/bozmaz.
+- **Reklam çıkmazsa:** Başlık ekranında altın rozetinin altında ve sonuç ekranında "2X ALTIN" alanında reklamın durumu yazar (ör. `YÜKLENİYOR`, `HAZIR`, `HATA 3: REKLAM DOLMADI (NO FILL)`). Her şey hazırsa bu yazı görünmez. `HATA 1: GEÇERSİZ İSTEK` genelde birim ID'sinin türü (Interstitial/Rewarded) veya App ID ile paket adının uyuşmadığını gösterir; `HATA 3` reklam stokunun dolmadığını gösterir (yeni AdMob hesaplarında ilk saatlerde normaldir). Ayrıntılı log: `adb logcat -s godot` (satırlar `[Ads]` ile başlar).
 - **Gerçek (canlı) AdMob kimlikleri açık:** `USE_TEST_ADS = false`; App ID `project.godot` → `[admob]` içinde, geçiş birimi `ca-app-pub-2694892271418297/6104849973`, ödüllü birim `ca-app-pub-2694892271418297/6367418903` (`scripts/engine/ads_manager.gd`). Test ID'leri yalnızca yedek sabit olarak durur.
 
 ### Reklam ID'lerini değiştirmek
