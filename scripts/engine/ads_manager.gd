@@ -21,17 +21,17 @@ signal rewarded_ready()
 
 # ---------------------------------------------------------------- ayarlar
 ## true iken Google'ın resmî TEST reklamları gösterilir (güvenli, gelir getirmez).
-const USE_TEST_ADS := true
+const USE_TEST_ADS := false
 ## Test App ID'si (project.godot'taki [admob] general/android/app_id ile aynı olmalı).
 const TEST_APP_ID := "ca-app-pub-3940256099942544~3347511713"
 ## Test geçiş reklamı birim ID'si (Android).
 const TEST_INTERSTITIAL_ANDROID := "ca-app-pub-3940256099942544/1033173712"
 ## Gerçek (canlı) geçiş reklamı birim ID'si — AdMob panelinizden kopyalayın.
-const INTERSTITIAL_ANDROID_PROD := ""
+const INTERSTITIAL_ANDROID_PROD := "ca-app-pub-2694892271418297/6104849973"
 ## Test ödüllü reklam birim ID'si (Android).
 const TEST_REWARDED_ANDROID := "ca-app-pub-3940256099942544/5224354917"
 ## Gerçek (canlı) ödüllü reklam birim ID'si — AdMob panelinizden kopyalayın.
-const REWARDED_ANDROID_PROD := ""
+const REWARDED_ANDROID_PROD := "ca-app-pub-2694892271418297/6367418903"
 ## Kaç maçta bir reklam gösterileceği (2 = ilk maç reklamsız, sonra her 2. maçta).
 const INTERSTITIAL_EVERY_N_MATCHES := 2
 ## Test sırasında UMP onay formunu EEA gibi davranmaya zorlamak için true yapın.

@@ -94,14 +94,14 @@ Reklamlar yalnızca **Android'de** çalışır; PC'de oyun tamamen reklamsızdı
 - **Geçiş reklamı:** İlk maç reklamsız, sonra her 2. maçın sonunda (KO animasyonu bittikten, sonuç ekranı açılmadan önce) gösterilir; kapanınca sonuç ekranı açılır. Reklam hazır değilse (internet yok vb.) atlanır, oyun beklemez.
 - **Ödüllü reklam:** Sonuç ekranındaki "2X ALTIN" düğmesiyle isteğe bağlı izlenir; ödül callback'i gelmeden altın verilmez, reklam kapanınca yenisi önceden yüklenir.
 - Reklam sırasında oyun sesi/tezahüratı kısılır; geri tuşu ve Esc reklam açıkken oyunu kapatmaz/bozmaz.
-- Şu an **Google'ın test reklamları** açık (`USE_TEST_ADS = true`) — gelir getirmez, güvenlidir.
+- **Gerçek (canlı) AdMob kimlikleri açık:** `USE_TEST_ADS = false`; App ID `project.godot` → `[admob]` içinde, geçiş birimi `ca-app-pub-2694892271418297/6104849973`, ödüllü birim `ca-app-pub-2694892271418297/6367418903` (`scripts/engine/ads_manager.gd`). Test ID'leri yalnızca yedek sabit olarak durur.
 
-### Gerçek reklamları açmak (yayın öncesi zorunlu)
+### Reklam ID'lerini değiştirmek
 
-1. [AdMob](https://admob.google.com) hesabında uygulamayı ekleyin (Android, `com.onur.brawlringi`) ve **2 reklam birimi** oluşturun: Geçiş (interstitial) ve Ödüllü (rewarded).
-2. **App ID**'yi `project.godot` → `[admob]` → `general/android/app_id = "ca-app-pub-XXXX~YYYY"` satırına yazın (şu an yoksa varsayılan test App ID'si kullanılır).
-3. `scripts/engine/ads_manager.gd` içindeki `INTERSTITIAL_ANDROID_PROD` ve `REWARDED_ANDROID_PROD` sabitlerine gerçek birim ID'lerini yazın ve `USE_TEST_ADS = false` yapın.
-4. Gradle build gerekir (`export_presets.cfg` → Use Gradle Build zaten açık); APK'yı yeniden derleyin. Gerçek reklamlar yalnızca cihazda test edilebilir.
+1. [AdMob](https://admob.google.com) → Apps → Brawl Ringi → Ad units: birimin türü **Interstitial** (geçiş) veya **Rewarded** (ödüllü) olarak yazılıdır. Birim türü ile kodlanan yer aynı olmalı; yoksa reklam yüklenmez ve oyun reklamsız devam eder.
+2. **App ID**: `project.godot` → `[admob]` → `general/android/app_id = "ca-app-pub-XXXX~YYYY"`.
+3. Birim ID'leri: `scripts/engine/ads_manager.gd` → `INTERSTITIAL_ANDROID_PROD` ve `REWARDED_ANDROID_PROD`. Teste dönmek için `USE_TEST_ADS = true`.
+4. Gradle build gerekir (`export_presets.cfg` → Use Gradle Build zaten açık); APK'yı yeniden derleyin. Gerçek reklamlar yalnızca cihazda görülür; kendi reklamlarına tıklamak geçersiz trafik sayılır, test için AdMob'da "test device" ekleyin.
 
 ## Proje Yapısı
 
@@ -175,8 +175,8 @@ tools\export_android.bat
 ### Yayın öncesi yapılacaklar (yol haritası)
 
 - [ ] Gerçek cihaz/emülatörde dokunmatik kontrol, çoklu dokunuş ve performans testi
-- [ ] AdMob gerçek App ID + geçiş + ödüllü birim ID'lerini girip `USE_TEST_ADS = false` yapma (bkz. "Reklamlar")
-- [ ] Ödüllü reklamı ve altın 2x akışını gerçek cihazda doğrulama (test ID'leriyle önce dene)
+- [x] AdMob gerçek App ID + geçiş + ödüllü birim ID'lerini girip `USE_TEST_ADS = false` yapma (bkz. "Reklamlar")
+- [ ] Gerçek reklamların cihazda yüklendiğini doğrulama (AdMob → Ad units türleri: geçiş = Interstitial, ödüllü = Rewarded) ve 2X altın akışını test etme
 - [ ] Gizlilik politikası URL'si (reklam olduğu için Google Play zorunlu tutar), Play **Data Safety** formu, içerik derecelendirme, reklam beyanı
 - [ ] Release AAB: kendi upload keystore'unuz (Play App Signing), `version/code` artışı, mağaza görselleri
 - [ ] Karakter adlarını/lakaplarını kurgusal isimlerle değiştirme (marka riski)
