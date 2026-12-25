@@ -60,10 +60,14 @@ const ST_LOADING := "YÜKLENİYOR"
 const ST_READY := "HAZIR"
 const INIT_RETRIES := 3
 const INIT_TIMEOUT := 8.0
+## Reklam yükleme isteğine yanıt gelmezse bu süre sonra durum güncellenir ve yeniden denenir.
+const LOAD_TIMEOUT := 20.0
 var _start_error: String = ""
 var _interstitial_status: String = ST_START
 var _rewarded_status: String = ST_START
 var _init_attempt: int = 0
+var _inter_gen: int = 0
+var _rewarded_gen: int = 0
 
 
 func _ready() -> void:
@@ -250,6 +254,12 @@ func _on_consent_done() -> void:
 func _start_sdk_init() -> void:
 	_init_attempt += 1
 	_refresh_addon_plugins()
+	_interstitial_status = "%s %d/%d" % [ST_SDK, _init_attempt, INIT_RETRIES]
+	_rewarded_status = _interstitial_status
+	if _init_attempt == 1:
+		print("[Ads] platform sürümü: %s • cihaz: %s • Android %s" % [
+			str(MobileAds.get_platform_version()), OS.get_model_name(), OS.get_version()
+		])
 	var listener = OnInitializationCompleteListener.new()
 	listener.on_initialization_complete = func(_status) -> void: _on_sdk_initialized()
 	MobileAds.initialize(listener)
@@ -275,9 +285,12 @@ func _on_init_timeout(attempt: int) -> void:
 		print("[Ads] MobileAds başlatma zaman aşımı, yeniden deneniyor (%d)" % (_init_attempt + 1))
 		_start_sdk_init()
 		return
-	_interstitial_status = "HATA: SDK AÇILMADI"
-	_rewarded_status = "HATA: SDK AÇILMADI"
-	push_warning("[Ads] MobileAds başlatılamadı (3 deneme zaman aşımı)")
+	# SDK callback'i gelmediyse bile reklam yüklemeyi dene: SDK içeride hazır olmuş
+	# olabilir; yükleme çalışırsa reklam yine çıkar, çalışmazsa yükleme hatası görünür.
+	push_warning("[Ads] MobileAds başlatma callback'i gelmedi (3 deneme zaman aşımı); yükleme yine de deneniyor")
+	_initialized = true
+	_load_interstitial.call_deferred()
+	_load_rewarded.call_deferred()
 
 
 # ---------------------------------------------------------------- ön yükleme / gösterme
@@ -286,18 +299,34 @@ func _load_interstitial() -> void:
 	if not _enabled or _loading or _showing or _ad != null or not _initialized:
 		return
 	_loading = true
+	_inter_gen += 1
 	_interstitial_status = ST_LOADING
+	print("[Ads] Geçiş reklamı isteniyor")
 	var cb = InterstitialAdLoadCallback.new()
 	cb.on_ad_loaded = func(ad) -> void: _on_ad_loaded(ad)
 	cb.on_ad_failed_to_load = func(err) -> void: _on_ad_failed_to_load(err)
 	_load_callback = cb
 	InterstitialAdLoader.new().load(get_interstitial_unit_id(), AdRequest.new(), cb)
+	get_tree().create_timer(LOAD_TIMEOUT, true).timeout.connect(_on_inter_load_timeout.bind(_inter_gen))
+
+
+## Yükleme isteğine 20 saniye içinde ne başarı ne hata callback'i geldi.
+func _on_inter_load_timeout(gen: int) -> void:
+	if not _loading or gen != _inter_gen:
+		return
+	_loading = false
+	_inter_gen += 1
+	_load_callback = null
+	_interstitial_status = "HATA: YÜKLEME YANIT VERMEDİ"
+	push_warning("[Ads] Geçiş reklamı yükleme isteği yanıt vermedi (20 sn)")
+	get_tree().create_timer(20.0, true).timeout.connect(_load_interstitial)
 
 
 func _on_ad_loaded(ad) -> void:
+	_inter_gen += 1
 	_loading = false
-	if _showing:
-		# Bu arada reklam gösterilmeye çalışıldıysa (olmaz ama) at.
+	if _showing or _ad != null:
+		# Bu arada reklam gösterilmeye çalışıldıysa veya zaten yüklüyse fazlalığı at.
 		ad.destroy()
 		return
 	_ad = ad
@@ -319,6 +348,7 @@ func _on_ad_loaded(ad) -> void:
 
 
 func _on_ad_failed_to_load(err) -> void:
+	_inter_gen += 1
 	_loading = false
 	_interstitial_status = _err_text(err)
 	push_warning("[Ads] Geçiş reklamı yüklenemedi: " + _interstitial_status + " " + str(err.message))
@@ -373,17 +403,33 @@ func _load_rewarded() -> void:
 	if not _enabled or _rewarded_loading or _rewarded_showing or _rewarded_ad != null or not _initialized:
 		return
 	_rewarded_loading = true
+	_rewarded_gen += 1
 	_rewarded_status = ST_LOADING
+	print("[Ads] Ödüllü reklam isteniyor")
 	var cb = RewardedAdLoadCallback.new()
 	cb.on_ad_loaded = func(ad) -> void: _on_rewarded_loaded(ad)
 	cb.on_ad_failed_to_load = func(err) -> void: _on_rewarded_failed_to_load(err)
 	_rewarded_load_callback = cb
 	RewardedAdLoader.new().load(get_rewarded_unit_id(), AdRequest.new(), cb)
+	get_tree().create_timer(LOAD_TIMEOUT, true).timeout.connect(_on_rewarded_load_timeout.bind(_rewarded_gen))
+
+
+## Yükleme isteğine 20 saniye içinde ne başarı ne hata callback'i geldi.
+func _on_rewarded_load_timeout(gen: int) -> void:
+	if not _rewarded_loading or gen != _rewarded_gen:
+		return
+	_rewarded_loading = false
+	_rewarded_gen += 1
+	_rewarded_load_callback = null
+	_rewarded_status = "HATA: YÜKLEME YANIT VERMEDİ"
+	push_warning("[Ads] Ödüllü reklam yükleme isteği yanıt vermedi (20 sn)")
+	get_tree().create_timer(25.0, true).timeout.connect(_load_rewarded)
 
 
 func _on_rewarded_loaded(ad) -> void:
+	_rewarded_gen += 1
 	_rewarded_loading = false
-	if _rewarded_showing:
+	if _rewarded_showing or _rewarded_ad != null:
 		ad.destroy()
 		return
 	_rewarded_ad = ad
@@ -406,6 +452,7 @@ func _on_rewarded_loaded(ad) -> void:
 
 
 func _on_rewarded_failed_to_load(err) -> void:
+	_rewarded_gen += 1
 	_rewarded_loading = false
 	_rewarded_status = _err_text(err)
 	push_warning("[Ads] Ödüllü reklam yüklenemedi: " + _rewarded_status + " " + str(err.message))
